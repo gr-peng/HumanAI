@@ -1,0 +1,14 @@
+StageCue · One-minute practice script
+
+Hello everyone. Today I want to share a simple idea: good technology should help people feel more confident.
+
+Imagine you are preparing for a short presentation. You know your topic, but you sometimes speak too quickly or repeat a word.
+
+Our tool gives you gentle feedback while you practice. It shows live captions, highlights possible mistakes, and reminds you to stand naturally.
+
+After recording, you can review each suggestion and choose what to change. The goal is not a perfect performance. The goal is to help you express your own ideas clearly.
+
+Thank you for listening.
+
+测试方式：先按原稿读一遍。第二遍可说 “I I want”，或把 “a simple idea” 读成 “a small idea”，观察疑似口误标红。红字基于识别结果，模型若省略重复或识别错误，仍可能漏检/误判。
+录制换词测试：用你自己的声音录制一句 “We write reliable code for everyone.”，在短句配音中改为 “We write readable code for everyone.”，选区包含这句及两侧短停顿。尚无 API 账户时只准备台词，不调用付费服务。

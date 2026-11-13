@@ -1,0 +1,37 @@
+StageCue — 本人音色录制稿（约 80–100 秒）
+
+录音入口：http://127.0.0.1:8793/repair.html → 用摄像头录一段
+也可在 ElevenLabs 的 Instant Voice Cloning 页面点击 Record audio。
+本地录制不会自动上传 ElevenLabs；请录好后告诉我保存位置，再确认上传。
+
+安静环境，关掉音乐，使用平常演讲时的声音，保持麦克风距离一致。
+这一遍不要故意口误，也不要刻意模仿播音腔。只读下面的英文正文。
+若使用本地视频录制，控制在两分钟内；录完可先试听，再提取音频用于创建音色。
+
+Hello everyone. Today I would like to introduce StageCue, a tool that helps people prepare for presentations and record short videos.
+
+Speaking in front of an audience can feel challenging. Sometimes we speak too quickly. Sometimes we pause because we need a moment to think. These are normal parts of communication, and feedback should help us without interrupting our ideas.
+
+Our project has two parts. During rehearsal, the tool shows live captions and offers gentle suggestions about pace, posture, and delivery. The speaker decides which suggestions are useful and which ones to ignore.
+
+During recording, the goal is to finish a complete take. Afterward, the speaker can review possible mistakes, shorten a long pause, or correct a sentence. Each change should be easy to hear, easy to compare, and easy to reject.
+
+For example, imagine that I say the wrong word in the middle of a sentence. I want to correct that word while keeping my voice natural and the surrounding sentences connected. I also want the picture and sound to stay in sync.
+
+Technology should support the person who is speaking. It should preserve their meaning, respect their choices, and help them communicate with confidence. Thank you for listening.
+
+----------------------------------------
+第二条素材：修复测试（单独录制约 20–30 秒，不用于音色训练）
+
+Hello everyone. Today I want to introduce StageCue.
+[停顿 3 秒；方括号里的说明不读]
+Our tool helps people speak more clearly.
+We write reliable code for everyone.
+[停顿 1 秒]
+You can review each change before accepting it. Thank you.
+
+计划修改：把完整句 “We write reliable code for everyone.” 改成
+“We write readable code for everyone.”
+选区只选这句及两侧短停顿，长度 5–8 秒；保留原片用于比较。
+姿态测试：开头轻微歪头或身体倾斜，随后回正；肩膀、双手和髋部尽量入镜。
+这是刻意设计的测试错误，不应标成自然口误检测的准确率证据。

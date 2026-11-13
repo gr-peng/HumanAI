@@ -1,0 +1,8 @@
+Optional local neural denoising model: bd.rnnn (beguiling-drafter)
+Downloaded from https://github.com/richardpl/arnndn-models/blob/master/bd.rnnn
+Model author and provenance: https://github.com/GregorR/rnnoise-models
+The upstream README states that the model data (excluding tools and the README itself) is not subject to copyright.
+SHA-256: ae3f7411e1e6a884f839a4a145c394408398f09854dbc1216ee02faafc98a17b
+FFmpeg arnndn, mix 0.85, 70 Hz highpass. Compensates the measured 480-sample / 10 ms filter delay at 48 kHz.
+Preserves exact output sample count. No upload or external inference. May retain background voices/reverb and alter voice detail.
+Install file at models/denoise-bd.rnnn. If absent, the optional checkbox uses the earlier conservative FFT fallback and records that fact.

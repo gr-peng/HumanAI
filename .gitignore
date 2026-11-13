@@ -1,0 +1,15 @@
+stagecue/vendor/
+stagecue/models/
+stagecue/.local-media/
+stagecue/local-speech-config.json
+stagecue/tests/output/
+stagecue/fixtures/jfk.wav
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.part
+.env
+.env.*
+*.pem
+*.key
