@@ -1,77 +1,276 @@
 # HumanAI · StageCue 演讲伴航
 
-HumanAI 是人本 AI 课程项目。**排练**在你讲的时候提供可关闭的提示，**一遍过**在录完之后分析素材，让你先听、先看，再决定哪些地方要改。
+StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助用户练习和改进演讲的 AI 教练。项目结合语音、身体姿态和面部动作分析，让用户在演讲过程中获得提示，也能在录制后回看问题、选择需要的调整。
 
-| 板块 | 入口 | 模型与实现 | 已实现 |
-| --- | --- | --- | --- |
-| 实时排练 | [排练首页](http://127.0.0.1:8793/) | Whisper tiny multilingual Q8，经 Transformers.js 和 ONNX Runtime Web 在浏览器 WASM 中推理。MediaPipe Pose Landmarker Lite 提取身体关键点，可选 Face Landmarker 提取微笑相关系数。 | 增量字幕、语速和音高变化提示、疑似重复与犹豫标记、可选讲稿辅助、晃动与歪头提醒。可以暂停或延后提示、标记误判、导出复盘 JSON。 |
-| 一遍过 · 本地 | [录制工作台](http://127.0.0.1:8793/repair.html) | 默认复用浏览器 Whisper tiny 与 Pose Landmarker Lite。可选 faster-whisper small（CPU INT8，目前增强转写为英文）和 Silero VAD。FFmpeg、Rubber Band 与 OpenCV 处理音视频。 | 摄像头录制或导入、逐段分析和回听、确认后同步剪除、保守调速与长停顿压缩、音量调整和降噪、轻微姿态平滑、补充意见转为可确认的调整清单。支持前后对比和导出。 |
-| 一遍过 · 云端短句 | 录制工作台底部 | ElevenLabs `eleven_multilingual_v2` 配音与 Sync `lipsync-2` 口型。 | 代码支持选取 2–12 秒、手动改词、试听配音、确认后生成口型并拼回原片。直接 API 流程经过模拟响应与真实本地拼接测试。真实换词样片在 **Sync Studio** 中另行使用授权音色和 `sync-3` 生成，时长 10.08 秒。 |
+项目强调用户对反馈和修改的控制：排练提示可以关闭、延后或标记为误判；录后修改需要用户确认，并提供原片与修复版本的对比。当前系统以可观察的语音和动作指标为依据，尚不具备完整的情绪或演讲意图理解能力。
 
-排练把语速、音高和姿态指标交给规则判断，结合个人基线和提醒间隔控制打扰。字幕可能随识别结果修订，标红文字需要回听确认。另有默认关闭的 Web Speech API 模式，开启后浏览器可能使用其在线识别服务。
+## 主要功能（目前已实现）
 
-本地一遍过保留原始素材，用同一条时间映射同步处理音频和视频。可信转写才允许自动调速（每段最多 ±8%）。Silero VAD、词级时间戳与音量共同保护轻声语句。降噪可使用 RNNoise bd（FFmpeg `arnndn`），也支持 FFT 回退。语调示范和肩髋几何平滑属于可选实验功能。转写文本可以纠正识别错误，实际改词要走配音流程。
+### 实时排练
 
-### 待实现
+通过麦克风和摄像头分析演讲过程，在页面上提供字幕、声音建议和画面提示：
 
-- 提升中英文口误检测，区分真正错词、口音、故意重复与模型误识别。
-- 把真实换词试验接入工作台，验证多句修复、音色一致、句间衔接和口型自然度。
-- 实现语义重音与表达意图分析，以及镜头视线反馈。
-- 实现抬头、移出插兜手臂等动作重建。目前局部姿态平滑只处理小幅几何偏移。
-- 做队友试用和用户研究，记录误报、打扰、重录次数和修复接受度。
+- 增量字幕、语速与音高变化反馈，以及疑似重复、犹豫和重说标记。
+- 可选讲稿辅助，提示识别文本与讲稿不同的位置。
+- 身体晃动、歪头提醒，以及可选的微笑提示。
+- 可调整的目标语速、提醒间隔和功能开关；支持导出字幕、指标及用户反馈，供练习后回顾。
 
-## 克隆与运行
+字幕会随着识别结果更新，标红内容只是待核对的候选，不代表用户一定说错。姿态反馈会参考个人基线，提醒策略也会考虑持续时间和打扰频率。
 
-需要 **Git、Node.js 20+、Python 3.10–3.12**。排练用 Chrome 或 Edge，浏览器会请求摄像头和麦克风权限。首次安装会联网下载模型与推理库。
+### 录制与录后修复
+
+“一遍过”工作台支持摄像头录制或导入视频。用户可以逐段回听、修改转写文本、确认剪除范围，再生成修复版本。
+
+- 同步剪除选定片段，适度调整语速、长停顿和音量，提供可选降噪。
+- 支持轻微姿态平滑和语调示范等实验功能。
+- 将补充意见整理成可确认的调整清单，提供前后对比及视频、音频和处理报告导出。
+
+系统保留原始素材，并使用同一份时间映射同步处理音频和视频。自动调速和停顿压缩需要足够的识别依据；依据不足时会保留原速或停顿。修改转写文本只是在纠正识别结果，不会替换原声。姿态平滑只处理小幅偏移，不能生成新的肢体动作。
+
+### 可选云端短句修复
+
+工作台提供实验性的短句配音与口型修复：选取 2–12 秒片段，输入修改后的句子，试听配音，确认后生成口型并拼回原片。该功能需要配置云端账户、授权音色和费用信息；真实服务的完整流程与生成质量仍需进一步验证。
+
+基础排练和本地修复不需要云端密钥。默认情况下，排练在浏览器中分析，录后素材交给本机服务处理。可选的 Web Speech 字幕可能使用浏览器的在线服务；云端短句修复会在用户确认后发送相应文本、音频或视频片段。
+
+## 技术实现
+
+| 模块           | 主要技术                                                        | 用途                                                         |
+| -------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| 浏览器界面     | 原生 HTML、CSS、JavaScript ES Modules                           | 页面交互、媒体采集、提示与结果展示，无需前端构建步骤         |
+| 本地服务       | Node.js                                                         | 提供页面、管理录后任务、调用 Python 处理器和云端服务         |
+| 基础语音识别   | Whisper tiny multilingual Q8、Transformers.js、ONNX Runtime Web | 在浏览器中通过 WASM 生成转写文本                             |
+| 姿态与面部动作 | MediaPipe Pose Landmarker Lite、Face Landmarker                 | 提取身体关键点和微笑相关系数，为规则反馈提供输入             |
+| 可选增强识别   | faster-whisper small（CPU INT8）、Silero VAD                    | 为录后处理提供转写、词时间戳和语音活动区间，目前主要面向英文 |
+| 本地媒体处理   | Python、NumPy、OpenCV、FFmpeg、Rubber Band                      | 分析和处理音视频、同步剪辑、调速、降噪及姿态平滑             |
+| 云端短句修复   | ElevenLabs `eleven_multilingual_v2`、Sync `lipsync-2`           | 生成配音和口型同步片段                                       |
+
+## 安装与运行
+
+需要准备 Git、Node.js 20+、Python 3.11 或 3.12，以及 Chrome 或 Edge 浏览器。录后修复还需要 FFmpeg 和 FFprobe。以下命令以 **Windows PowerShell 和 conda** 为例；也可以使用 Python 的 `venv` 管理环境。
+
+### 1. 获取项目并创建环境
+
+先安装 Miniconda 或 Anaconda，再执行：
 
 ```powershell
 git clone https://github.com/gr-peng/HumanAI.git
 cd HumanAI
+conda create -n humanAI python=3.11 -y
+conda activate humanAI
+python -m pip install -r requirements.txt
+```
+
+`humanAI` 是示例环境名，可以按需更换。如果已经有合适的 Python 环境，激活它后安装依赖即可。下面的命令都在仓库根目录执行。
+
+### 2. 下载模型与浏览器推理库
+
+```powershell
 python stagecue/setup_models.py
+```
+
+安装器会联网下载资源到 `stagecue/models/` 和 `stagecue/vendor/`，并校验文件完整性。再次运行时会复用校验通过的文件。模型无需由每位协作者手动整理，也不需要提交到 Git。
+
+### 3. 配置媒体工具
+
+如果只使用实时排练，可以跳过这一步。录后修复需要包含 `libx264`、`aac` 编码器，以及 `rubberband`、`afftdn`、`arnndn` 滤镜的 FFmpeg 构建。
+
+安装 FFmpeg 和 FFprobe 后，将其可执行文件所在目录加入 PATH，并检查所需功能：
+
+```powershell
+ffprobe -version
+ffmpeg -hide_banner -filters | Select-String 'rubberband|afftdn|arnndn'
+ffmpeg -hide_banner -encoders | Select-String 'libx264|aac'
+```
+
+不同 FFmpeg 构建包含的功能可能不同。如果检查结果缺少上述项目，需要换用包含相应功能的构建。也可以通过环境变量指定工具位置，下面的示例路径需要替换为实际安装路径：
+
+```powershell
+$env:STAGECUE_FFMPEG = 'C:\path\to\ffmpeg\bin\ffmpeg.exe'
+$env:STAGECUE_FFPROBE = 'C:\path\to\ffmpeg\bin\ffprobe.exe'
+```
+
+### 4. 启动服务
+
+在已激活 Python 环境、已配置媒体工具的终端中运行：
+
+```powershell
+$env:STAGECUE_PYTHON = (Get-Command python).Source
 node stagecue/server.mjs
 ```
 
-打开 [http://127.0.0.1:8793/](http://127.0.0.1:8793/)。[模型自检页](http://127.0.0.1:8793/diagnostics.html)可用公开语音样本检查依赖。若端口已占用，可在 PowerShell 设置 `$env:STAGECUE_PORT = '8794'` 后启动。
+`STAGECUE_PYTHON` 用来指定本地服务调用的 Python 解释器，确保处理器使用的是刚才安装依赖的环境。服务启动后，在浏览器中打开：
 
-使用**一遍过**时，还需安装 FFmpeg 和 FFprobe，并把它们加入 PATH。FFmpeg 构建需包含 `libx264`、`aac`、`rubberband`、`afftdn` 和 `arnndn`。在运行服务的同一个环境安装 Python 依赖，重启服务后进入录制页，可用“试用公开样本”验证。
+| 页面           | 地址                                                                             |
+| -------------- | -------------------------------------------------------------------------------- |
+| 实时排练       | [http://127.0.0.1:8793/](http://127.0.0.1:8793/)                                 |
+| 录制与录后修复 | [http://127.0.0.1:8793/repair.html](http://127.0.0.1:8793/repair.html)           |
+| 模型自检       | [http://127.0.0.1:8793/diagnostics.html](http://127.0.0.1:8793/diagnostics.html) |
+
+首次使用可以先打开模型自检页。排练时按浏览器提示允许摄像头和麦克风访问；停止练习后会释放设备。结束使用时，在服务终端按 `Ctrl+C` 停止服务。
+
+也可以用 `npm start` 启动，或在 Windows 终端运行 `stagecue/start-stagecue.cmd`。这些命令不要求安装 npm 开发依赖，也不会自动激活 Python 环境。如果端口被占用，可在启动前设置 `$env:STAGECUE_PORT = '8794'`，然后访问相应端口。
+
+### 可选：增强录后语音识别
+
+在已激活的 Python 环境中执行：
 
 ```powershell
-python -m pip install -r requirements.txt
-ffmpeg -version
-ffprobe -version
+python stagecue/setup_local_speech.py
 ```
 
-可选的英文增强转写需要约 500 MB 模型。用 Python 3.12 运行一次 `stagecue/setup_local_speech.py`，然后重新导入或录制片段。基础排练和本地录制无需云端密钥。云端模型需要各自的服务账号、授权音色、密钥和账户单价，可在录制页配置。详细操作见 [录制与数据说明](docs/recording.md)。
+安装器会下载额外的识别依赖和模型，并记录使用的 Python 解释器。安装完成后重新启动服务，再导入或录制素材。增强识别使用 faster-whisper 和 Silero VAD；未安装时，录制工作台使用浏览器 Whisper，并在缺少可靠依据时保守处理调速和停顿。
 
-## 目录
+云端账户配置、修复操作和数据处理方式见[录制使用说明](docs/recording.md)。
+
+## 目录与职责
 
 ```text
 HumanAI/
 ├── README.md
-├── requirements.txt
-├── docs/                录制说明、演示讲稿、模型来源
+├── package.json / package-lock.json    开发依赖、格式化和测试命令
+├── requirements.txt                   本地媒体处理依赖
+├── requirements-dev.txt               Python 格式化工具
+├── .prettierrc.json / .gitattributes   格式和换行约定
+├── tools/
+│   ├── test.mjs                       按业务分组运行 JavaScript 测试
+│   ├── browser-smoke.mjs              两页加载、真实模型自检、模拟设备交互
+│   └── recording-smoke.mjs            录制页实际导入、分析、生成与清理验证
+├── docs/
+│   ├── contracts.md                   字幕、词时间戳、姿态、请求/报告及时间基准
+│   └── recording.md                   录制/修复操作和数据边界说明
 └── stagecue/
-    ├── index.html       排练入口
-    ├── repair.html      一遍过入口
-    ├── server.mjs       本地 HTTP 服务
-    ├── *.mjs            浏览器交互、模型推理、修复接口
-    ├── *.py             模型安装与本地音视频处理
-    ├── fixtures/        公开演示素材与署名
-    └── tests/           规则、接口及音视频测试
+    ├── server.mjs                     单个 HTTP 服务入口与路由组合
+    ├── start-stagecue.cmd             Windows 启动脚本
+    ├── server/
+    │   ├── paths.mjs                  Node 根目录、存储和处理器路径
+    │   └── static.mjs                 公开文件白名单与页面、资源 URL 映射
+    ├── rehearsal/                     实时排练模块
+    │   ├── index.html                 实时排练页面
+    │   ├── app.mjs                    事件绑定、设备生命周期与业务调度
+    │   ├── session.mjs                本轮状态、计时、重置与复盘导出
+    │   ├── view.mjs / transcript.mjs   指标、叠加提示、字幕标记等 DOM/Canvas 渲染
+    │   ├── sensors.mjs                实时音频分段/队列、Pose 采集与取消
+    │   ├── browser-speech.mjs         可选 Web Speech 字幕生命周期
+    │   ├── face-input.mjs             面部采集与微笑规则
+    │   ├── tracking.mjs / cues.mjs    语速/姿态跟踪、提醒策略
+    │   ├── coaching.mjs               实时声学、歪头、讲稿辅助
+    │   └── styles.css / experience.css 实时页面专属样式
+    ├── recording/                     录制与录后修复模块
+    │   ├── contracts.mjs              修复请求、能力说明及生成请求构造
+    │   ├── editing.mjs                补充意见解析、时间定位与剪除候选
+    │   ├── browser/
+    │   │   ├── index.html / app.mjs   录制页面与初始化入口
+    │   │   ├── session.mjs            录制、导入、批量分析、确认、取消及修复调度
+    │   │   ├── view.mjs               页面渲染与用户输入读取
+    │   │   ├── api.mjs / cloud-ui.mjs 请求封装与云端操作界面
+    │   │   └── styles.css / experience.css 录制页面专属样式
+    │   ├── server/
+    │   │   ├── api.mjs                录后 API、鉴权、上传与媒体下载
+    │   │   ├── jobs.mjs               任务缓存、互斥、进程、取消和清理
+    │   │   └── cloud.mjs              云端配置、确认、预算与提供方调用
+    │   └── processors/
+    │       ├── repair.py / cloud.py   本地修复、云端返回片段的本地拼接
+    │       ├── speech.py              可选 Python 增强识别
+    │       ├── media.py               FFmpeg/FFprobe、WAV、取消等共用媒体工具
+    │       └── paths.py               Python 处理器的文件定位
+    ├── shared/                        两条功能线共用的代码与样式
+    │   ├── math.mjs / audio.mjs       基础统计、重采样
+    │   ├── text.mjs                   计数、分词、疑似重复/重说规则
+    │   ├── runtime/
+    │   │   ├── assets.mjs / models.mjs 浏览器资源 URL 与模型加载
+    │   │   └── speech-worker.mjs / audio-worklet.mjs 共享识别和音频采集代码
+    │   └── styles/                    公共布局、控件及导航样式
+    ├── diagnostics/                   跨模块自检页面
+    ├── tools/                         模型与可选识别组件的安装逻辑
+    ├── legacy/                        模块导出与样式的兼容入口
+    ├── *_processor.py / local_speech.py Python 处理器的调用入口
+    ├── setup_models.py / setup_local_speech.py 安装命令入口
+    ├── asset-manifest.json            下载源、资源路径和 SHA-256
+    ├── models/ / vendor/              模型与推理库；安装生成、不提交
+    ├── fixtures/                      公开演示素材与署名
+    ├── .local-media/                  本机私有任务数据；不提交、不作静态目录
+    └── tests/
+        ├── rehearsal/                 实时规则、会话、设备和增量字幕测试
+        ├── recording/                 录后 JS、Python 单元与真实媒体处理测试
+        ├── shared/                    公共计数、音频和文本测试
+        ├── integration/               HTTP/API、资源图、公开边界和依赖方向
+        ├── *.test.mjs / *_test.py     测试命令兼容入口
+        └── output/                    可再生成的验证素材和报告；不提交
 ```
 
-`models/` 和 `vendor/` 在安装时生成，`.local-media/` 保存本机的临时录制、修复产物与预算记录。这些目录由 Git 忽略。排练过程中默认在本地分析，录制导入默认交给本机服务处理。云端操作在用户确认后发送选定文本、配音或短视频片段。
+实时排练和录后修复各自管理业务状态，均使用 `shared/` 中的公共工具。两条功能线不互相导入，共享模块也不依赖具体业务，因此可以分别开发和测试。Python 处理器通过 `media.py` 复用媒体读取、子进程执行和取消操作等工具。
 
-## 测试
+模型资源和识别 worker 的代码由两边共用，但每次练习或录后分析分别创建、管理和释放自己的实例。实时音频需要持续接收和处理增量结果，由 `rehearsal/sensors.mjs` 调度；录后分析面对完整素材，由 `recording/browser/session.mjs` 调度。
+
+浏览器可访问的源码由 `stagecue/server/static.mjs` 中的白名单控制。服务端代码、Python 处理器、配置和测试文件不会作为静态资源公开。录制素材及生成结果保存在 `.local-media/`，通过受限的媒体 API 访问；模型、临时媒体和测试产物均不提交到 Git。
+
+## 多人协作约定
+
+以下路径均相对于仓库根目录。
+
+| 负责内容                       | 代码位置                                                                                     | 对应测试                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 实时排练界面、检测、提醒和复盘 | `stagecue/rehearsal/`                                                                        | `stagecue/tests/rehearsal/`                        |
+| 录制、剪辑、补充意见和云端修复 | `stagecue/recording/`                                                                        | `stagecue/tests/recording/`，以及相关集成测试      |
+| 公共文本、音频、模型接口和样式 | `stagecue/shared/`                                                                           | `stagecue/tests/shared/`，以及两条功能线的相关测试 |
+| 服务入口、资源路径和安装       | `stagecue/server.mjs`、`stagecue/server/`、`stagecue/tools/`、`stagecue/asset-manifest.json` | `stagecue/tests/integration/` 和浏览器自检         |
+
+新增功能放在对应业务目录中，公共代码的修改由两位负责人共同检查。新增浏览器模块时，需要同时更新静态文件白名单。一次提交尽量解决一个明确问题，便于审阅和定位错误。
+
+共享数据格式见[接口说明](docs/contracts.md)，其中定义了字幕、词时间戳、姿态点、修复请求和报告的字段及时间单位。修改这些格式时，应一起检查发送方、接收方和对应测试。模型的调用方负责取消任务、忽略过期结果和释放资源，避免影响下一轮练习或分析。
+
+## 测试与格式检查
+
+在配置好项目环境后，安装开发工具：
 
 ```powershell
+npm ci
+python -m pip install -r requirements-dev.txt
+```
+
+JavaScript、HTML、CSS、JSON 和 Markdown 使用 Prettier，Python 使用 Black。可以在提交前检查格式：
+
+```powershell
+npm run format:check
+python -m black --check --workers 1 stagecue
+```
+
+完整测试需要已安装模型、Python 依赖和具备所需功能的 FFmpeg。下面的媒体测试暂时跳过可选的 Python 增强识别，便于在统一条件下检查处理结果；浏览器 Whisper 不受这个设置影响。
+
+```powershell
+$env:STAGECUE_PYTHON = (Get-Command python).Source
 $env:STAGECUE_SKIP_ASR = '1'
-node --test stagecue/tests/*.test.mjs
-python stagecue/tests/repair_test.py
-python stagecue/tests/repair_format_test.py
-python stagecue/tests/denoise_test.py
-python stagecue/tests/cloud_processor_test.py
+npm test
+python stagecue/tests/recording/repair_test.py
+python stagecue/tests/recording/repair_format_test.py
+python stagecue/tests/recording/denoise_test.py
+python stagecue/tests/recording/cloud_processor_test.py
+python stagecue/tests/recording/processor_paths_test.py
 Remove-Item Env:STAGECUE_SKIP_ASR
 ```
 
-测试使用合成或公开素材。同步测试检查时间轴和已知音画事件，真人音色、自然口型和动作质量需另行人工评价。
+开发某一模块时，可以单独运行 `npm test -- rehearsal` 或 `npm test -- recording`；`npm test` 会运行共享、实时、录后和集成四组 JavaScript 测试。Python 测试使用上面的命令分别运行，其中 `repair_test.py` 还会执行实际媒体处理流程。
+
+浏览器测试使用 Playwright 检查页面、模型加载和主要操作流程，摄像头与麦克风使用模拟设备。先安装测试浏览器，再运行：
+
+```powershell
+npx playwright install chromium
+npm run test:browser
+# 录制页端到端验证（需要相同 Python/FFmpeg 环境）
+$env:STAGECUE_SKIP_ASR = '1'
+node tools/recording-smoke.mjs
+Remove-Item Env:STAGECUE_SKIP_ASR
+```
+
+如果希望使用已经安装的 Chrome 或 Edge，可以通过 `STAGECUE_BROWSER` 指定其可执行文件路径。测试报告和生成素材默认保存在 `stagecue/tests/output/`。
+
+自动化测试主要检查数据处理、任务生命周期、资源访问和音画同步。识别准确率、反馈是否有帮助，以及音质、姿态和口型是否自然，还需要结合真实演讲素材与用户试用评价。
+
+## 后续方向
+
+- 改善字幕延迟和中英文识别准确率，让语速、讲稿辅助和口误候选更可靠。
+- 提高姿态、歪头和面部提示的稳定性，提供更直观的检测结果与反馈依据。
+- 结合演讲内容和用户目标，探索语义重音、表达意图、手势和视觉注意力分析。
+- 完善练习复盘与个性化建议，通过用户研究评估误报、打扰程度和建议接受度。
+- 继续评估云端短句修复的音色一致性、句间衔接和口型自然度。

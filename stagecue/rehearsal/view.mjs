@@ -1,0 +1,371 @@
+import { clamp } from '../shared/math.mjs';
+export const $ = (id) => document.getElementById(id);
+export const format = (t) =>
+  `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
+
+// Rehearsal-only presentation. It reads the current session and device state;
+// acquisition, cancellation, cue scheduling and session transitions remain in app.mjs.
+export function createRehearsalView({ session, now, settings, camera, audio, recordSettings }) {
+  function drawPose(points) {
+    const canvas = $('skeleton'),
+      rect = canvas.getBoundingClientRect(),
+      dpr = devicePixelRatio || 1;
+    if (
+      canvas.width !== Math.round(rect.width * dpr) ||
+      canvas.height !== Math.round(rect.height * dpr)
+    ) {
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    if (!points || !visualEnabled() || !settings().posture || !session.poseState?.sway) return;
+    const video = $('cameraVideo'),
+      ratio = Math.min(
+        rect.width / (video.videoWidth || 640),
+        rect.height / (video.videoHeight || 480),
+      );
+    const w = (video.videoWidth || 640) * ratio,
+      h = (video.videoHeight || 480) * ratio,
+      ox = (rect.width - w) / 2,
+      oy = (rect.height - h) / 2;
+    const good = (p) => p && (p.visibility ?? 0) > 0.65;
+    ctx.strokeStyle = '#c6e9a5';
+    ctx.fillStyle = '#e0f7be';
+    ctx.lineWidth = 2;
+    for (const [a, b] of [
+      [11, 12],
+      [11, 13],
+      [13, 15],
+      [12, 14],
+      [14, 16],
+      [11, 23],
+      [12, 24],
+      [23, 24],
+      [23, 25],
+      [24, 26],
+      [25, 27],
+      [26, 28],
+    ]) {
+      if (!good(points[a]) || !good(points[b])) continue;
+      ctx.beginPath();
+      ctx.moveTo(ox + points[a].x * w, oy + points[a].y * h);
+      ctx.lineTo(ox + points[b].x * w, oy + points[b].y * h);
+      ctx.stroke();
+    }
+    for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28])
+      if (good(points[i])) {
+        ctx.beginPath();
+        ctx.arc(ox + points[i].x * w, oy + points[i].y * h, 3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+  }
+
+  function visualEnabled() {
+    return (
+      session.phase === 'active' &&
+      !session.muted &&
+      now() >= session.policy.snoozedUntil &&
+      camera.active &&
+      now() - session.poseAt < 1
+    );
+  }
+
+  function drawOverlays() {
+    const s = settings(),
+      visible = visualEnabled(),
+      headNeeded = visible && s.head && session.headState?.tilted;
+    const bodyNeeded =
+      visible &&
+      s.posture &&
+      session.poseState?.calibrated &&
+      (session.poseState.sway || session.poseState.lean > 12);
+    const smileNeeded =
+      visible &&
+      s.smile &&
+      session.faceState.status === 'active' &&
+      performance.now() - session.faceState.at < 1000 &&
+      session.faceState.remind &&
+      session.headState;
+    $('headCue').hidden = !headNeeded;
+    $('idealPose').hidden = !bodyNeeded;
+    $('smileCue').hidden = !smileNeeded;
+    if (!session.lastPoints) return;
+    const rect = $('skeleton').getBoundingClientRect(),
+      video = $('cameraVideo'),
+      ratio = Math.min(
+        rect.width / (video.videoWidth || 640),
+        rect.height / (video.videoHeight || 480),
+      );
+    const w = (video.videoWidth || 640) * ratio,
+      h = (video.videoHeight || 480) * ratio,
+      ox = (rect.width - w) / 2,
+      oy = (rect.height - h) / 2;
+    const place = (id, x, y) => {
+      const el = $(id);
+      el.style.left = `${Math.max(95, Math.min(rect.width - 95, ox + (1 - x) * w))}px`;
+      el.style.top = `${Math.max(80, Math.min(rect.height - 65, oy + y * h))}px`;
+    };
+    if (session.headState) {
+      place('headCue', session.headState.x, session.headState.y - 0.08);
+      place('smileCue', session.headState.x, session.headState.y + 0.15);
+    }
+    const shoulders = [session.lastPoints[11], session.lastPoints[12]];
+    if (shoulders.every(Boolean)) {
+      const x = (shoulders[0].x + shoulders[1].x) / 2,
+        y = (shoulders[0].y + shoulders[1].y) / 2;
+      place('idealPose', x, y - 0.14);
+    }
+  }
+
+  function renderPhase() {
+    const running = ['starting', 'active'].includes(session.phase),
+      busy = ['starting', 'active', 'finishing'].includes(session.phase);
+    $('start').hidden = busy;
+    $('stop').hidden = !busy;
+    $('stop').disabled = session.phase === 'finishing';
+    $('stop').textContent =
+      session.phase === 'starting'
+        ? '取消启动'
+        : session.phase === 'finishing'
+          ? '正在完成识别…'
+          : '■ 结束练习';
+    $('sessionSettings').disabled = busy;
+    $('snooze').disabled = !running;
+    $('recalibrate').disabled = !camera.active;
+    $('sessionState').textContent = {
+      idle: '准备开始',
+      starting: '正在连接设备',
+      active: '练习进行中',
+      finishing: '设备已关闭 · 整理中',
+      finished: '这一轮已完成',
+    }[session.phase];
+    $('stateDot').style.background = running ? '#639148' : '#9aaa9f';
+    $('liveDot').style.background = camera.active || audio.active ? '#c5df93' : '#9aaa9f';
+    $('stageLabel').textContent = running
+      ? session.browserMode
+        ? '正在练习 · 在线语音 / 本地画面'
+        : '正在练习 · 本机处理'
+      : session.phase === 'finished'
+        ? '本轮练习已结束'
+        : '练习空间';
+    $('start').innerHTML =
+      session.phase === 'finished'
+        ? '<span aria-hidden="true">↻</span> 开始新一轮'
+        : '<span aria-hidden="true">▶</span> 开始练习';
+  }
+
+  function renderReview() {
+    $('asrBadge').textContent = '识别结束';
+    $('emptyTitle').textContent = '这一轮，辛苦了。';
+    $('emptyText').textContent = '摄像头与麦克风已关闭。回看下面的记录，再选一个小目标练习。';
+    $('cameraEmpty').hidden = false;
+    $('captureLabel').textContent = '设备已释放';
+    $('review').hidden = false;
+    const units = session.pace.segments
+      .filter((s) => s.valid !== false)
+      .reduce((n, s) => n + s.units, 0);
+    const duration = session.pace.segments
+      .filter((s) => s.valid !== false)
+      .reduce((n, s) => n + s.end - s.start, 0);
+    const stat = $('reviewStats');
+    stat.replaceChildren();
+    for (const [value, label] of [
+      [format(session.endTime), '练习时长'],
+      [duration ? Math.round((units * 60) / duration) : '—', `已识别片段平均${settings().unit}`],
+      [session.cues.length, '收到的提醒'],
+    ]) {
+      const box = document.createElement('div'),
+        strong = document.createElement('strong'),
+        span = document.createElement('span');
+      strong.textContent = value;
+      span.textContent = label;
+      box.append(strong, span);
+      stat.append(box);
+    }
+    $('reviewNote').textContent = session.lateResultWarning
+      ? '部分音频片段未完成识别，均值只覆盖已识别片段。记录不包含录音录像。'
+      : '没有提醒不等于完美表现；也可能没有足够可靠的信号。选择一条有帮助的建议，下一轮只练这一点。';
+  }
+
+  function appendCue(cue) {
+    $('cueCount').textContent = `${session.cues.length} 条提醒`;
+    $('historyEmpty').hidden = true;
+    const item = document.createElement('li'),
+      time = document.createElement('time'),
+      content = document.createElement('div'),
+      title = document.createElement('strong'),
+      evidence = document.createElement('p'),
+      feedback = document.createElement('div');
+    time.textContent = format(cue.time);
+    content.className = 'history-content';
+    title.textContent = cue.title;
+    evidence.textContent = cue.evidence;
+    feedback.className = 'feedback';
+    for (const [value, label] of [
+      ['helpful', '有帮助'],
+      ['incorrect', '检测有误'],
+      ['intentional', '这是有意的'],
+    ]) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => {
+        cue.feedback = cue.feedback === value ? null : value;
+        cue.feedbackAt = now();
+        for (const b of feedback.children) {
+          const selected = b === button && cue.feedback === value;
+          b.classList.toggle('selected', selected);
+          b.setAttribute('aria-pressed', String(selected));
+        }
+      });
+      feedback.append(button);
+    }
+    const disable = document.createElement('button');
+    disable.textContent = '本轮不再提醒这类';
+    disable.addEventListener('click', () => {
+      const id = {
+        pace: 'goalPace',
+        posture: 'goalPose',
+        timer: 'goalTime',
+        voice: 'goalVoice',
+        head: 'goalHead',
+      }[cue.type];
+      $(id).checked = false;
+      recordSettings();
+      disable.textContent = '已关闭此类提醒';
+      disable.disabled = true;
+    });
+    feedback.append(disable);
+    content.append(title, evidence, feedback);
+    item.append(time, content);
+    $('history').prepend(item);
+  }
+
+  function renderFaceStatus(s) {
+    $('faceStatus').textContent = !s.smile
+      ? '未开启 · 眼神功能暂缓'
+      : session.faceState.status === 'loading'
+        ? '加载本地表情模型…'
+        : session.faceState.status === 'error'
+          ? '表情模型不可用，可关闭后重试'
+          : session.faceState.status === 'missing'
+            ? '脸部不清晰，暂停微笑提醒'
+            : session.faceState.status === 'active'
+              ? '本地观察嘴角 · 不判断情绪'
+              : '开始练习后启用';
+  }
+
+  function renderMetrics(t, s, p, validPose) {
+    $('elapsed').textContent = format(session.phase === 'finishing' ? session.endTime : t);
+    $('remaining').textContent = format(s.duration * 60 - t);
+    $('durationTag').textContent = `${s.duration} 分钟`;
+    $('timeFill').style.width = `${clamp((t / (s.duration * 60)) * 100, 0, 100)}%`;
+    $('timeDetail').textContent =
+      t >= s.duration * 60
+        ? `已超过计划 ${format(t - s.duration * 60)}`
+        : t > 0
+          ? '留一些时间，给结尾和停顿'
+          : '按自己的节奏开始';
+    $('rateUnit').textContent = s.language === 'chinese' ? '字 / 分钟' : '词 / 分钟';
+    $('settingUnit').textContent = s.unit;
+    const scale = s.language === 'chinese' ? 500 : 300;
+    $('targetZone').style.left = `${clamp((s.minRate / scale) * 100, 0, 98)}%`;
+    $('targetZone').style.width =
+      `${clamp(((s.maxRate - s.minRate) / scale) * 100, 1, 100 - (s.minRate / scale) * 100)}%`;
+    $('rate').textContent = p.duration >= 1 && p.totalUnits > 0 ? p.rate : '—';
+    $('rateMarker').hidden = p.rate === null || !p.totalUnits;
+    $('rateMarker').style.left = `${clamp(((p.rate || 0) / scale) * 100, 0, 99)}%`;
+    $('rateDetail').textContent = !p.duration
+      ? '等待第一段语音'
+      : !p.totalUnits
+        ? '尚未识别到有效语音'
+        : p.coverage < 0.85
+          ? '片段有缺失 · 暂停语速提醒'
+          : p.lag > 15 && live
+            ? `结果已延迟 ${Math.round(p.lag)} 秒 · 暂停提醒`
+            : `约 ${Math.round(p.duration)} 秒窗口 · ${live ? `${Math.round(p.lag)} 秒前` : '本轮最后结果'}`;
+    $('cameraEmpty').hidden = camera.active;
+    $('recalibrate').disabled = !camera.active;
+    if (!camera.active) {
+      $('poseValue').textContent = '未检测';
+      $('poseDetail').textContent =
+        session.phase === 'finished' ? '设备已关闭' : '开始后自然站立或坐好 3 秒';
+      $('calibrationFill').style.width = '0%';
+    } else if (!validPose?.valid) {
+      $('poseValue').textContent = '等待入镜';
+      $('poseDetail').textContent = '请让双肩清晰可见 · 暂停姿态提醒';
+      $('calibrationFill').style.width = '0%';
+    } else if (!validPose.calibrated) {
+      $('poseValue').textContent = '校准中';
+      $('poseDetail').textContent = '保持自然姿态约 3 秒';
+      $('calibrationFill').style.width = `${validPose.progress * 100}%`;
+    } else {
+      $('poseValue').textContent =
+        validPose.span < 4 ? '观察中' : validPose.sway ? '有些晃动' : '相对稳定';
+      $('poseDetail').textContent =
+        validPose.span < 4
+          ? '正在积累动作轨迹'
+          : `横向幅度约 ${Math.round(validPose.range * 100)}% 肩宽 · ${validPose.upperOnly ? '上半身' : '肩髋入镜'}`;
+      $('calibrationFill').style.width = '100%';
+    }
+    $('framing').textContent = camera.active
+      ? validPose?.calibrated
+        ? '姿态基线已校准 · 镜像预览'
+        : '保持肩部清晰入镜 · 自动校准'
+      : '保持肩部入镜 · 光线充足';
+    $('captureLabel').textContent = audio.active
+      ? session.voiceActive
+        ? '正在听你说话'
+        : '麦克风已连接'
+      : camera.active
+        ? '摄像头已连接'
+        : session.phase === 'finished'
+          ? '设备已释放'
+          : '设备尚未开启';
+  }
+
+  function renderCueCard(t, live) {
+    const snoozed = t < session.policy.snoozedUntil;
+    const fresh =
+      session.currentCue && t - session.currentCue.time < 8 && !session.muted && !snoozed && live;
+    $('cueCard').classList.toggle('has-cue', !!fresh);
+    const title = session.muted
+      ? '安静练习，提醒已暂停。'
+      : snoozed
+        ? `给你 ${Math.ceil(session.policy.snoozedUntil - t)} 秒专注表达。`
+        : fresh
+          ? session.currentCue.title
+          : session.phase === 'finished'
+            ? '练习结束，回看你的提醒足迹。'
+            : '先专注于你想说的话。';
+    if ($('cueTitle').textContent !== title) $('cueTitle').textContent = title;
+    $('cueCategory').textContent = fresh
+      ? {
+          pace: '语速节奏',
+          posture: '身体稳定',
+          timer: '时间提醒',
+          voice: '语调与流畅度',
+          head: '头部姿态',
+        }[session.currentCue.type]
+      : '你的轻声教练';
+    $('cueEvidence').textContent = fresh
+      ? session.currentCue.evidence
+      : session.muted
+        ? '摄像头和麦克风仍按当前设置工作，结束后可以查看记录。'
+        : snoozed
+          ? '检测继续进行，暂时不出现建议。'
+          : '有可靠、持续的信号时，才会出现一条简短建议。';
+  }
+  return {
+    drawPose,
+    drawOverlays,
+    renderPhase,
+    renderReview,
+    appendCue,
+    renderFaceStatus,
+    renderMetrics,
+    renderCueCard,
+  };
+}

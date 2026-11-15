@@ -1,0 +1,10 @@
+stagecue/vendor/
+stagecue/models/
+stagecue/.local-media/
+stagecue/fixtures/
+stagecue/tests/output/
+node_modules/
+*.pdf
+*.py
+*.cmd
+*.txt

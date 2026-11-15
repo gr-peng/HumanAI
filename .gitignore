@@ -13,3 +13,14 @@ __pycache__/
 .env.*
 *.pem
 *.key
+node_modules/
+.tools/
+*.pyo
+*.pyd
+
+Lecture_1.pdf
+ug_course_syllabus_AIAA 3800.pdf
+
+docs/superpowers
+docs/known-issues.md
+docs/refactor-validation.md

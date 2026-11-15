@@ -1,0 +1,16 @@
+{
+  "name": "stagecue",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node stagecue/server.mjs",
+    "format": "prettier --write stagecue tools docs README.md package.json .prettierrc.json",
+    "format:check": "prettier --check stagecue tools docs README.md package.json .prettierrc.json",
+    "test": "node tools/test.mjs",
+    "test:browser": "node tools/browser-smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "prettier": "3.6.2"
+  }
+}

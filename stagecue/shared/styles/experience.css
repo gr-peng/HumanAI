@@ -1,0 +1,101 @@
+.instruction-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.mode-nav {
+  display: flex;
+  gap: 6px;
+  background: #e9eee2;
+  border: 1px solid #dbe3d2;
+  border-radius: 12px;
+  padding: 5px;
+  width: fit-content;
+  margin: 0 0 27px;
+}
+
+.mode-nav a {
+  padding: 11px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #788570;
+}
+
+.mode-nav a[aria-current='page'] {
+  background: #fff;
+  color: #234e3f;
+  box-shadow: 0 2px 6px #233c1510;
+  font-weight: 650;
+}
+
+.mode-nav small {
+  font-size: 10px;
+  margin-right: 9px;
+  color: #81936d;
+}
+
+.script-field {
+  display: block;
+  font-size: 11px;
+  line-height: 1.8;
+  color: #74836b;
+  margin-top: 18px;
+}
+
+.script-field textarea,
+.notes-field {
+  width: 100%;
+  resize: vertical;
+  min-height: 110px;
+  border: 1px solid #dce4d4;
+  border-radius: 8px;
+  background: #fffffb;
+  padding: 12px;
+  font:
+    12px/1.8 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  color: #36513e;
+  margin-top: 8px;
+}
+
+.inline-check {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: #687b5c;
+  align-items: center;
+  margin: 13px 0;
+}
+
+.inline-check input {
+  accent-color: var(--green);
+}
+
+.status-detail {
+  font-size: 11px;
+  line-height: 1.8;
+  color: #7a896c;
+}
+
+@media (max-width: 760px) {
+  .mode-nav {
+    width: 100%;
+  }
+
+  .mode-nav a {
+    flex: 1;
+    text-align: center;
+    padding: 11px 9px;
+  }
+
+  .mode-nav small {
+    display: none;
+  }
+
+  .page-heading {
+    align-items: flex-start;
+  }
+}

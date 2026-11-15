@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createRehearsalState,
+  resetRehearsalState,
+  sessionTime,
+  sessionReport,
+} from '../../rehearsal/session.mjs';
+
+test('the rehearsal clock starts with the first device and freezes during final transcription', () => {
+  const session = createRehearsalState();
+  assert.equal(sessionTime(session, 9000), 0);
+  session.startTime = 2500;
+  session.phase = 'active';
+  assert.equal(sessionTime(session, 6000), 3.5);
+  session.endTime = 3.5;
+  for (const phase of ['finishing', 'finished']) {
+    session.phase = phase;
+    assert.equal(sessionTime(session, 30000), 3.5);
+  }
+});
+
+test('a new round clears analysis without resetting device ownership or cancellation generation', () => {
+  const session = createRehearsalState();
+  const firstPace = session.pace;
+  session.generation = 4;
+  session.browserMode = true;
+  session.deviceStates.audio = 'active';
+  session.cues.push({ id: 'fast', time: 12 });
+  session.issues.push({ type: 'repeat', time: 3 });
+  session.metricHistory.push({ time: 1, rate: 200 });
+  session.voiceWindows.push({ rangeSemitones: 1 });
+  session.poseState = { calibrated: true };
+  session.headState = { ready: true };
+  session.faceFailed = true;
+  session.muted = true;
+  const settings = { language: 'chinese', minRate: 180, maxRate: 260, posture: true };
+  resetRehearsalState(session, settings, '今天分享一个想法');
+  assert.notEqual(session.pace, firstPace);
+  assert.equal(session.pace.language, 'chinese');
+  assert.equal(session.reference.language, 'chinese');
+  assert.equal(session.reference.script.map((token) => token.text).join(''), '今天分享一个想法');
+  assert.deepEqual(session.settingsHistory, [{ time: 0, ...settings }]);
+  for (const key of ['cues', 'issues', 'metricHistory', 'voiceWindows']) {
+    assert.deepEqual(session[key], []);
+  }
+  assert.equal(session.poseState, null);
+  assert.equal(session.headState, null);
+  assert.equal(session.faceFailed, false);
+  assert.equal(session.muted, false);
+  assert.equal(session.generation, 4);
+  assert.equal(session.browserMode, true);
+  assert.equal(session.deviceStates.audio, 'active');
+});
+
+test('session export preserves v2 fields, second-based event times and user feedback', () => {
+  const session = createRehearsalState();
+  session.startedAt = '2026-11-15T12:00:00.000Z';
+  session.endTime = 4.5;
+  session.pace.add({ start: 0.5, end: 4.5, text: 'Hello everyone', valid: true });
+  session.cues.push({ id: 'fast', time: 3.5, feedback: 'intentional', feedbackAt: 4 });
+  session.issues.push({ type: 'repeat', time: 0.5, endTime: 4.5, feedback: null });
+  session.metricHistory.push({ time: 1, rate: null, rateCoverage: 1, pose: null });
+  const report = JSON.parse(JSON.stringify(sessionReport(session)));
+  assert.deepEqual(Object.keys(report), [
+    'schema',
+    'startedAt',
+    'durationSeconds',
+    'language',
+    'settings',
+    'segments',
+    'cues',
+    'issues',
+    'metrics',
+    'limitations',
+  ]);
+  assert.equal(report.schema, 'stagecue-session-v2');
+  assert.equal(report.startedAt, session.startedAt);
+  assert.equal(report.durationSeconds, 4.5);
+  assert.deepEqual(report.segments, [
+    { start: 0.5, end: 4.5, text: 'Hello everyone', valid: true, units: 2 },
+  ]);
+  assert.deepEqual(report.cues, session.cues);
+  assert.deepEqual(report.issues, session.issues);
+  assert.deepEqual(report.metrics, session.metricHistory);
+  assert.equal(report.limitations.length, 4);
+  assert.ok(!('audio' in report));
+  assert.ok(!('video' in report));
+});
+
+test('separate rehearsal sessions never share mutable tracking or feedback state', () => {
+  const first = createRehearsalState();
+  const second = createRehearsalState();
+  first.cues.push({ id: 'time' });
+  first.pace.add({ start: 0, end: 2, text: 'One idea', valid: true });
+  first.policy.snooze(1);
+  assert.deepEqual(second.cues, []);
+  assert.deepEqual(second.pace.segments, []);
+  assert.equal(second.policy.snoozedUntil, 0);
+});

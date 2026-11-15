@@ -1,47 +1,10 @@
-"""Exercise input clock handling with real FFmpeg containers, not mocked metadata."""
-import importlib.util
-import json
-import pathlib
-import unittest
-import numpy as np
+"""Compatibility runner; tests live in tests/recording/repair_format_test.py."""
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('repair', ROOT / 'repair_processor.py')
-repair = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(repair)
+from pathlib import Path
+import runpy
 
-
-class FormatTests(unittest.TestCase):
-    def fixture(self, name, offset=0, live=False):
-        folder = ROOT / 'tests/output/formats' / name
-        folder.mkdir(parents=True, exist_ok=True)
-        args = [repair.FFMPEG, '-y', '-v', 'error', '-f', 'lavfi', '-i',
-                'color=c=navy:s=160x120:r=25:d=3', '-itsoffset', str(offset),
-                '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2.5:sample_rate=48000',
-                '-map', '0:v', '-map', '1:a']
-        args += ['-c:v', 'libvpx', '-c:a', 'libopus', '-live', '1', '-f', 'webm'] if live else [
-                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'mp4']
-        repair.run(args + ['source.bin'], folder)
-        return folder
-
-    def test_live_webm_without_duration_is_accepted(self):
-        folder = self.fixture('live-webm', live=True)
-        metadata = repair.probe('source.bin', folder)
-        self.assertNotIn('duration', metadata['format'])
-        repair.prepare(folder)
-        analysis = json.loads((folder / 'analysis.json').read_text('utf8'))
-        self.assertAlmostEqual(analysis['duration'], 3, delta=.08)
-
-    def test_delayed_audio_preserves_event_position(self):
-        folder = self.fixture('audio-offset', offset=.4)
-        repair.prepare(folder)
-        samples, rate = repair.read_wav(folder / 'analysis.wav')
-        hop = int(rate * .01)
-        rms = np.sqrt(np.mean(samples[:len(samples)//hop*hop].astype(float).reshape(-1, hop)**2, axis=1))
-        audible = np.flatnonzero(rms > 500)
-        self.assertGreater(len(audible), 0)
-        self.assertAlmostEqual(audible[0] * .01, .4, delta=.05)
-
-
-if __name__ == '__main__':
-    unittest.main(verbosity=2)
+if __name__ == "__main__":
+    runpy.run_path(
+        str(Path(__file__).resolve().parent / "recording/repair_format_test.py"),
+        run_name="__main__",
+    )

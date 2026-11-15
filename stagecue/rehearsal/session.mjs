@@ -1,0 +1,94 @@
+import { PaceTracker, PoseTracker } from './tracking.mjs';
+import { CuePolicy } from './cues.mjs';
+import { HeadCoach, ScriptGuide } from './coaching.mjs';
+
+// State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
+export function createRehearsalState() {
+  return {
+    phase: 'idle',
+    generation: 0,
+    startTime: null,
+    endTime: 0,
+    startedAt: null,
+    pace: new PaceTracker(),
+    pose: new PoseTracker(),
+    policy: new CuePolicy(),
+    poseState: null,
+    poseAt: 0,
+    voiceActive: false,
+    cues: [],
+    currentCue: null,
+    muted: false,
+    settingsHistory: [],
+    metricHistory: [],
+    lastMetricAt: -1,
+    finalizing: null,
+    deviceStates: { camera: 'off', audio: 'off' },
+    lateResultWarning: false,
+    head: new HeadCoach(),
+    headState: null,
+    reference: new ScriptGuide(),
+    issues: [],
+    voiceWindows: [],
+    lastPoints: null,
+    faceState: { status: 'off' },
+    faceFailed: false,
+    browserMode: false,
+    partialSegment: null,
+    committedEnd: 0,
+  };
+}
+
+// Preserve the original per-round reset list: device lifecycle is coordinated by app.mjs.
+export function resetRehearsalState(session, settings, script) {
+  session.startTime = null;
+  session.endTime = 0;
+  session.startedAt = null;
+  session.pace = new PaceTracker(settings.language);
+  session.pose = new PoseTracker();
+  session.policy = new CuePolicy();
+  session.poseState = null;
+  session.poseAt = 0;
+  session.cues = [];
+  session.currentCue = null;
+  session.muted = false;
+  session.settingsHistory = [{ time: 0, ...settings }];
+  session.metricHistory = [];
+  session.lastMetricAt = -1;
+  session.lateResultWarning = false;
+  session.head = new HeadCoach();
+  session.headState = null;
+  session.issues = [];
+  session.voiceWindows = [];
+  session.reference = new ScriptGuide(script, settings.language);
+  session.faceFailed = false;
+}
+
+// The session clock is in seconds; performance timestamps are milliseconds.
+export function sessionTime(session, timestamp = performance.now()) {
+  return session.startTime === null
+    ? 0
+    : ['finished', 'finishing'].includes(session.phase)
+      ? session.endTime
+      : (timestamp - session.startTime) / 1000;
+}
+
+export function sessionReport(session) {
+  return {
+    schema: 'stagecue-session-v2',
+    startedAt: session.startedAt,
+    durationSeconds: session.endTime,
+    language: session.pace.language,
+    settings: session.settingsHistory,
+    segments: session.pace.segments,
+    cues: session.cues,
+    issues: session.issues,
+    metrics: session.metricHistory,
+    limitations: [
+      'ASR-derived rate and disfluency candidates; not manually verified',
+      'Partial syllables may be omitted by ASR',
+      'Rule-based geometry and optional smile coefficients; not an emotion assessment',
+      'No raw audio or video included',
+    ],
+  };
+}

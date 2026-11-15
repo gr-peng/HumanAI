@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>StageCue · 模型自检</title>
+    <link rel="stylesheet" href="/shared/styles/base.css" />
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">STAGECUE · DIAGNOSTICS</p>
+      <h1>验证本地模型，而不打开设备。</h1>
+      <p class="intro">
+        使用公开语音样本与测试画布，验证实际模型推理。不会访问摄像头或麦克风，不代表真人检测准确率。
+      </p>
+      <p>
+        <button id="run" class="primary">运行模型自检</button>
+        <button id="runIncremental" class="secondary">验证增量字幕延迟</button>
+        <a href="/">返回练习 →</a>
+      </p>
+      <pre id="results" style="white-space: pre-wrap; font-size: 13px; line-height: 1.9"></pre>
+      <script type="module" src="/diagnostics/app.mjs"></script>
+    </main>
+  </body>
+</html>
