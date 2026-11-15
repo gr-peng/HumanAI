@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { runRehearsalFlow } from '../stagecue/tests/rehearsal/flow.browser.mjs';
 
+const rehearsalOnly = process.argv.includes('--rehearsal-only');
 const source = path.resolve(process.env.STAGECUE_SMOKE_ROOT || 'stagecue');
 const output = path.resolve(process.env.STAGECUE_SMOKE_OUTPUT || 'stagecue/tests/output/browser');
 fs.mkdirSync(output, { recursive: true });
@@ -46,10 +48,12 @@ await context.addInitScript(() => {
 });
 
 try {
-  for (const [name, route] of [
-    ['rehearsal', '/'],
-    ['recording', '/repair.html'],
-  ]) {
+  for (const [name, route] of rehearsalOnly
+    ? []
+    : [
+        ['rehearsal', '/'],
+        ['recording', '/repair.html'],
+      ]) {
     for (const [size, viewport] of [
       ['desktop', { width: 1440, height: 1000 }],
       ['mobile', { width: 390, height: 844 }],
@@ -113,7 +117,7 @@ try {
       await page.close();
     }
   }
-  if (process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
+  if (!rehearsalOnly && process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
     const page = await context.newPage();
     await page.goto(base + '/diagnostics.html');
     await page.locator('#run').click();
@@ -148,6 +152,8 @@ try {
     report.checks.push('fake-device session start, reminder toggle, stop and track release');
     await page.close();
   }
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalFlow(context, base)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

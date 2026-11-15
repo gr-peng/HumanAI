@@ -258,6 +258,7 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
   }
 
   function renderMetrics(t, s, p, validPose) {
+    const live = ['starting', 'active'].includes(session.phase);
     $('elapsed').textContent = format(session.phase === 'finishing' ? session.endTime : t);
     $('remaining').textContent = format(s.duration * 60 - t);
     $('durationTag').textContent = `${s.duration} 分钟`;

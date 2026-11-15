@@ -257,6 +257,8 @@ Remove-Item Env:STAGECUE_SKIP_ASR
 ```powershell
 npx playwright install chromium
 npm run test:browser
+# 实时排练链路回归（可控字幕，不运行识别模型）
+npm run test:rehearsal
 # 录制页端到端验证（需要相同 Python/FFmpeg 环境）
 $env:STAGECUE_SKIP_ASR = '1'
 node tools/recording-smoke.mjs
@@ -264,6 +266,8 @@ Remove-Item Env:STAGECUE_SKIP_ASR
 ```
 
 如果希望使用已经安装的 Chrome 或 Edge，可以通过 `STAGECUE_BROWSER` 指定其可执行文件路径。测试报告和生成素材默认保存在 `stagecue/tests/output/`。
+
+`test:rehearsal` 通过真实页面验证有效字幕、语速渲染、提醒调度、结束复盘及 JSON 导出，也覆盖结果延迟时的提示和设备释放。它仅替换外部 `SpeechRecognition` 接口，使用模拟麦克风和可控时钟，不连接在线语音服务。该回归也包含在完整的 `test:browser` 中；它不用于衡量识别准确率。
 
 自动化测试主要检查数据处理、任务生命周期、资源访问和音画同步。识别准确率、反馈是否有帮助，以及音质、姿态和口型是否自然，还需要结合真实演讲素材与用户试用评价。
 
