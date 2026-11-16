@@ -119,6 +119,29 @@
             <button id="start" class="primary"><span aria-hidden="true">▶</span> 开始练习</button
             ><button id="stop" class="stop-button" hidden>■ 结束练习</button>
           </div>
+          <section class="detection-panel panel" aria-label="检测状态与诊断">
+            <label class="detection-toggle" for="showDetections">
+              <input id="showDetections" type="checkbox" />
+              <span>查看检测结果<span class="small-muted"> · 完整身体与面部关键点</span></span>
+            </label>
+            <p class="small-muted">
+              绿色为身体，蓝色为面部；仅显示模型观测，不代表表现好坏。暂停提醒后仍可查看。
+            </p>
+            <details id="detectionDetails">
+              <summary>检测诊断 · <span id="detectionSummary">等待开始</span></summary>
+              <p id="detectionFailure" class="detection-failure" hidden></p>
+              <p class="small-muted">
+                依次查看输入、规则与显示结果。没有提醒不等于表现正常；下列数值不是识别准确率。
+              </p>
+              <div id="detectionRows" class="detection-rows"></div>
+              <button id="exportDiagnostics" type="button" class="secondary" disabled>
+                导出诊断记录 ↓
+              </button>
+              <p class="small-muted">
+                只导出本轮测量值、时间、规则和提示状态；不含音视频、关键点坐标或字幕。
+              </p>
+            </details>
+          </section>
           <div class="metrics">
             <article class="metric">
               <div class="metric-top">

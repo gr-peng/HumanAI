@@ -3,18 +3,38 @@ import { createFaceModel } from '../shared/runtime/models.mjs';
 // Optional on-device expression cues; coefficients describe visible mouth movement,
 // not happiness, personality or confidence. No images are retained.
 export class FaceInput {
-  constructor(video, onState) {
+  constructor(video, onState, { onObservation = () => {} } = {}) {
     this.video = video;
     this.onState = onState;
+    this.onObservation = onObservation;
     this.generation = 0;
     this.model = null;
     this.loading = false;
+  }
+  publish(state) {
+    const observation = { at: performance.now(), points: null, faceConnections: [], ...state };
+    this.onState(observation);
+    this.onObservation({
+      kind: 'face',
+      ...observation,
+      measurements: {
+        smile: observation.smile ?? null,
+        neutralMs:
+          this.neutralSince === null || this.neutralSince === undefined
+            ? 0
+            : observation.at - this.neutralSince,
+        frameTime: this.video.currentTime,
+        sourceWidth: this.video.videoWidth,
+        sourceHeight: this.video.videoHeight,
+        landmarkCount: observation.points?.length || 0,
+      },
+    });
   }
   async start() {
     if (this.model || this.loading) return;
     this.loading = true;
     const mine = ++this.generation;
-    this.onState({ status: 'loading' });
+    this.publish({ status: 'loading' });
     try {
       const model = await createFaceModel(
         {
@@ -33,12 +53,27 @@ export class FaceInput {
         return;
       }
       this.model = model;
+      // Use the model's topology, including iris rings; draw shared mesh edges once.
+      const edges = [
+        'FACE_LANDMARKS_TESSELATION',
+        'FACE_LANDMARKS_CONTOURS',
+        'FACE_LANDMARKS_LEFT_IRIS',
+        'FACE_LANDMARKS_RIGHT_IRIS',
+      ].flatMap((name) => model.constructor[name] || []);
+      this.faceConnections = [
+        ...new Map(
+          edges.map((edge) => [
+            `${Math.min(edge.start, edge.end)}:${Math.max(edge.start, edge.end)}`,
+            edge,
+          ]),
+        ).values(),
+      ];
       this.last = -Infinity;
       this.lastVideo = -1;
       this.neutralSince = null;
       this.loop();
     } catch (error) {
-      if (mine === this.generation) this.onState({ status: 'error', message: error.message });
+      if (mine === this.generation) this.publish({ status: 'error', message: error.message });
     } finally {
       if (mine === this.generation) this.loading = false;
     }
@@ -55,25 +90,30 @@ export class FaceInput {
       this.lastVideo = this.video.currentTime;
       try {
         const result = this.model.detectForVideo(this.video, t),
-          categories = result.faceBlendshapes[0]?.categories;
+          categories = result.faceBlendshapes[0]?.categories,
+          inferenceMs = performance.now() - t,
+          points = result.faceLandmarks?.[0] || null;
         if (!categories) {
           this.neutralSince = null;
-          this.onState({ status: 'missing' });
+          this.publish({ status: 'missing', at: t, inferenceMs, points });
         } else {
           const score = (name) => categories.find((c) => c.categoryName === name)?.score ?? 0;
           const smile = (score('mouthSmileLeft') + score('mouthSmileRight')) / 2;
           if (smile < 0.18) this.neutralSince ??= t;
           else this.neutralSince = null;
-          this.onState({
+          this.publish({
             status: 'active',
             smile,
             remind: this.neutralSince !== null && t - this.neutralSince > 8000,
             at: t,
+            points,
+            inferenceMs,
+            faceConnections: this.faceConnections || [],
           });
         }
       } catch (error) {
         this.stop();
-        this.onState({ status: 'error', message: error.message });
+        this.publish({ status: 'error', message: error.message });
         return;
       }
     }
@@ -85,6 +125,7 @@ export class FaceInput {
     this.model?.close();
     this.model = null;
     this.loading = false;
-    this.onState({ status: 'off' });
+    this.neutralSince = null;
+    this.publish({ status: 'off' });
   }
 }

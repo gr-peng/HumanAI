@@ -32,6 +32,16 @@
 
 实时 Pose 的推理时间戳使用 `performance.now()`；录后 Pose 使用 `Math.round(t * 1000) + 1`。后者只用于满足模型视频接口的单调时间要求，保存的 `poses[].time` 仍是原片秒数 `t`。
 
+## 实时诊断观测与独立导出
+
+`rehearsal/sensors.mjs` 的 PoseInput、AudioInput，以及 `face-input.mjs` 的 FaceInput 接受可选 `onObservation` 回调。既有回调和共享 worker 消息协议不变。观测包含 `kind`（pose / face / audio / asr）、`status`、`at`、可选 `inferenceMs` 与 `measurements`；视觉观测还包含最新原始归一化关键点。关键点只在本轮内存中供显示使用，不写入诊断历史。
+
+视觉 `at` 是推理开始时的浏览器单调毫秒，音频观测 `at` 是回调时刻；ASR 的 `measurements.resultAt` 是最近一次结果到达的单调毫秒。队列状态更新不能重置 ASR 结果年龄。在线字幕无法取得模型推理耗时，保留 null。模型可见度、微笑系数、处理成功及数据覆盖率均不能解释为识别准确率。
+
+`diagnostics.mjs` 将观测、现有规则和实际显示状态组合为模块快照。历史每秒采样一次并追加状态变化，最多 3,600 条，超出部分记入 `droppedSamples`。`history[].time`、模块的 `inputTimeSeconds` 及 `measurements.resultTimeSeconds` 使用本轮会话秒数；`resultAgeMs` 和 `inferenceMs` 使用毫秒。视觉结果年龄超过一秒时清除诊断轮廓并标记过期。
+
+“导出诊断记录”使用独立的 `stagecue-diagnostics-v1`，包含 `startedAt`、`durationSeconds`、`settings`、`timebase`、`history`、`failures`、`droppedSamples` 和 `limitations`。`failures` 保存最近 100 条 `{time, kind, message}`，在错误发生时立即记录，避免启动失败或自动结束的设备清理抹去故障原因。导出不含音视频、关键点坐标或字幕正文。原有 `stagecue-session-v2` 练习报告的字段保持不变。重新开始一轮会清空诊断、视觉缓存和声音活动状态；暂停或延后提醒不会暂停观测。
+
 ## 共享语音 worker
 
 实现：[speech-worker.mjs](../stagecue/shared/runtime/speech-worker.mjs)。调用路径从 [assets.mjs](../stagecue/shared/runtime/assets.mjs) 读取。

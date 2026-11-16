@@ -1,0 +1,310 @@
+{
+  "schema": "stagecue-baseline-fixture-v1",
+  "notice": "Synthetic traces test existing rules only. All human scenarios are pending; no audio/video has been collected or consent inferred.",
+  "syntheticTraces": [
+    {
+      "id": "stable-calibration",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.95],
+        [12, 0, 0, 0.95]
+      ],
+      "expected": {
+        "invalidFrames": 0,
+        "firstCalibratedAt": 3,
+        "firstSwayAt": null,
+        "firstTiltAt": null,
+        "lastSway": false,
+        "lastHeadReady": true,
+        "cues": []
+      }
+    },
+    {
+      "id": "single-step-negative",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.95],
+        [5, 0, 0, 0.95],
+        [6, 0.18, 0, 0.95],
+        [12, 0.18, 0, 0.95]
+      ],
+      "expected": {
+        "invalidFrames": 0,
+        "firstCalibratedAt": 3,
+        "firstSwayAt": null,
+        "firstTiltAt": null,
+        "cues": []
+      }
+    },
+    {
+      "id": "repeated-lateral-movement",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.95],
+        [3.2, 0, 0, 0.95],
+        [4, 0.12, 0, 0.95],
+        [5, -0.12, 0, 0.95],
+        [6, 0.12, 0, 0.95],
+        [7, -0.12, 0, 0.95],
+        [8, 0.12, 0, 0.95],
+        [9, -0.12, 0, 0.95],
+        [10, 0.12, 0, 0.95],
+        [11, -0.12, 0, 0.95],
+        [12, 0.12, 0, 0.95]
+      ],
+      "expected": {
+        "firstCalibratedAt": 3,
+        "firstSwayAt": 7,
+        "firstTiltAt": null,
+        "lastSway": true,
+        "cues": [{ "time": 9, "id": "sway" }]
+      }
+    },
+    {
+      "id": "sustained-head-roll",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.95],
+        [3.2, 0, 0, 0.95],
+        [4, 0, 20, 0.95],
+        [10, 0, 20, 0.95]
+      ],
+      "expected": { "firstCalibratedAt": 3, "firstSwayAt": null, "lastHeadReady": true }
+    },
+    {
+      "id": "tracking-loss-and-recovery",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.95],
+        [4, 0, 0, 0],
+        [6, 0, 0, 0.95],
+        [10, 0, 0, 0.95]
+      ],
+      "expected": {
+        "invalidFrames": 10,
+        "firstCalibratedAt": 3,
+        "firstSwayAt": null,
+        "firstTiltAt": null,
+        "lastSway": false,
+        "lastHeadReady": true,
+        "cues": []
+      }
+    },
+    {
+      "id": "low-confidence-is-not-normal",
+      "aspect": 1.3333333333333333,
+      "interval": 0.2,
+      "keyframes": [
+        [0, 0, 0, 0.2],
+        [6, 0, 0, 0.2]
+      ],
+      "expected": {
+        "invalidFrames": 31,
+        "firstCalibratedAt": null,
+        "firstSwayAt": null,
+        "firstTiltAt": null,
+        "lastHeadReady": false,
+        "cues": []
+      }
+    }
+  ],
+  "humanScenarios": [
+    {
+      "id": "C01",
+      "split": "calibration",
+      "task": "中文自然演讲，正常语速",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "word-times", "pauses"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C02",
+      "split": "calibration",
+      "task": "英文自然演讲，正常语速",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "word-times", "pauses"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C03",
+      "split": "calibration",
+      "task": "由正常到快、停顿、慢、恢复正常",
+      "durationSeconds": 60,
+      "labels": ["verbatim-transcript", "word-times", "pace-transitions", "pauses"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C04",
+      "split": "calibration",
+      "task": "轻声、正常音量、平读和有表达朗读",
+      "durationSeconds": 60,
+      "labels": ["voiced-intervals", "delivery-segments", "background-noise"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C05",
+      "split": "calibration",
+      "task": "重复、犹豫、自我纠正、允许改述",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "intentional-phrasing", "candidate-errors"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C06",
+      "split": "calibration",
+      "task": "静止校准、单次迈步、反复左右移动",
+      "durationSeconds": 45,
+      "labels": ["body-visible", "calibration-interval", "movement-intervals"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C07",
+      "split": "calibration",
+      "task": "自然头位、短暂倾头、持续左右歪头",
+      "durationSeconds": 45,
+      "labels": ["head-visible", "intentional-head-movement", "head-roll-intervals"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "C08",
+      "split": "calibration",
+      "task": "中性表情、微笑、讲话、短暂遮挡再恢复",
+      "durationSeconds": 45,
+      "labels": ["face-visible", "smile-intervals", "occlusion-intervals"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V01",
+      "split": "held-out",
+      "task": "另一参与者中文自然演讲",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "word-times", "pauses"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V02",
+      "split": "held-out",
+      "task": "另一参与者英文演讲，含专业词与中英混说",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "word-times", "language-spans"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V03",
+      "split": "held-out",
+      "task": "另一参与者快慢切换与停顿",
+      "durationSeconds": 60,
+      "labels": ["verbatim-transcript", "word-times", "pace-transitions", "pauses"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V04",
+      "split": "held-out",
+      "task": "另一参与者不同音量和表达，轻微环境噪声",
+      "durationSeconds": 60,
+      "labels": ["voiced-intervals", "delivery-segments", "background-noise"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V05",
+      "split": "held-out",
+      "task": "另一参与者自然改述、重复、纠正",
+      "durationSeconds": 45,
+      "labels": ["verbatim-transcript", "intentional-phrasing", "candidate-errors"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V06",
+      "split": "held-out",
+      "task": "另一参与者身体移动，远近距离与短暂出镜",
+      "durationSeconds": 45,
+      "labels": ["body-visible", "movement-intervals", "tracking-loss"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V07",
+      "split": "held-out",
+      "task": "另一参与者头部动作，眼镜及不同光照",
+      "durationSeconds": 45,
+      "labels": ["head-visible", "head-roll-intervals", "lighting"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    },
+    {
+      "id": "V08",
+      "split": "held-out",
+      "task": "另一参与者微笑、中性、讲话、面部遮挡",
+      "durationSeconds": 45,
+      "labels": ["face-visible", "smile-intervals", "occlusion-intervals"],
+      "status": "pending",
+      "participant": null,
+      "consentRecord": null,
+      "mediaPath": null,
+      "annotationPath": null
+    }
+  ]
+}

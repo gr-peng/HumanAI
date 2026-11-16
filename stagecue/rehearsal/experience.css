@@ -289,3 +289,58 @@
 .provisional .speech-mark {
   border-bottom-style: dashed;
 }
+.detection-panel {
+  margin: 12px 0;
+  padding: 14px 16px;
+  font-size: 12px;
+}
+.detection-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.detection-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--green, #285d4c);
+}
+.detection-panel p {
+  line-height: 1.6;
+  margin: 7px 0;
+}
+.detection-panel summary {
+  cursor: pointer;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.detection-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.detection-row {
+  background: #f4f7f3;
+  border: 1px solid #dae4d7;
+  border-radius: 9px;
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detection-row[data-detection='error'],
+.detection-row[data-detection='stale'],
+.detection-row[data-detection='missing'] {
+  border-color: #d3aa75;
+}
+.detection-state {
+  font-weight: 500;
+}
+.detection-failure {
+  border-left: 3px solid #b88346;
+  padding-left: 9px;
+}
+.detection-values {
+  font-variant-numeric: tabular-nums;
+}

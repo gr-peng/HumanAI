@@ -1,4 +1,5 @@
 import { clamp } from '../shared/math.mjs';
+import { drawDetections } from './detection-view.mjs';
 export const $ = (id) => document.getElementById(id);
 export const format = (t) =>
   `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
@@ -7,59 +8,25 @@ export const format = (t) =>
 // acquisition, cancellation, cue scheduling and session transitions remain in app.mjs.
 export function createRehearsalView({ session, now, settings, camera, audio, recordSettings }) {
   function drawPose(points) {
-    const canvas = $('skeleton'),
-      rect = canvas.getBoundingClientRect(),
-      dpr = devicePixelRatio || 1;
-    if (
-      canvas.width !== Math.round(rect.width * dpr) ||
-      canvas.height !== Math.round(rect.height * dpr)
-    ) {
-      canvas.width = Math.round(rect.width * dpr);
-      canvas.height = Math.round(rect.height * dpr);
-    }
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
-    if (!points || !visualEnabled() || !settings().posture || !session.poseState?.sway) return;
-    const video = $('cameraVideo'),
-      ratio = Math.min(
-        rect.width / (video.videoWidth || 640),
-        rect.height / (video.videoHeight || 480),
-      );
-    const w = (video.videoWidth || 640) * ratio,
-      h = (video.videoHeight || 480) * ratio,
-      ox = (rect.width - w) / 2,
-      oy = (rect.height - h) / 2;
-    const good = (p) => p && (p.visibility ?? 0) > 0.65;
-    ctx.strokeStyle = '#c6e9a5';
-    ctx.fillStyle = '#e0f7be';
-    ctx.lineWidth = 2;
-    for (const [a, b] of [
-      [11, 12],
-      [11, 13],
-      [13, 15],
-      [12, 14],
-      [14, 16],
-      [11, 23],
-      [12, 24],
-      [23, 24],
-      [23, 25],
-      [24, 26],
-      [25, 27],
-      [26, 28],
-    ]) {
-      if (!good(points[a]) || !good(points[b])) continue;
-      ctx.beginPath();
-      ctx.moveTo(ox + points[a].x * w, oy + points[a].y * h);
-      ctx.lineTo(ox + points[b].x * w, oy + points[b].y * h);
-      ctx.stroke();
-    }
-    for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28])
-      if (good(points[i])) {
-        ctx.beginPath();
-        ctx.arc(ox + points[i].x * w, oy + points[i].y * h, 3, 0, 2 * Math.PI);
-        ctx.fill();
-      }
+    const s = settings(),
+      debug = s.showDetection && camera.active;
+    const poseFresh =
+      camera.active &&
+      (debug
+        ? performance.now() - session.diagnostics.inputs.pose?.at < 1000
+        : now() - session.poseAt < 1);
+    const showBody =
+      poseFresh && (debug || (visualEnabled() && s.posture && session.poseState?.sway));
+    const faceFresh =
+      debug &&
+      session.faceState.status === 'active' &&
+      performance.now() - session.faceState.at < 1000;
+    drawDetections($('skeleton'), $('cameraVideo'), {
+      posePoints: showBody ? points : null,
+      poseConnections: session.diagnostics.inputs.pose?.poseConnections || [],
+      facePoints: faceFresh ? session.faceState.points : null,
+      faceConnections: session.faceState.faceConnections || [],
+    });
   }
 
   function visualEnabled() {
@@ -244,17 +211,20 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
   }
 
   function renderFaceStatus(s) {
-    $('faceStatus').textContent = !s.smile
-      ? '未开启 · 眼神功能暂缓'
-      : session.faceState.status === 'loading'
-        ? '加载本地表情模型…'
-        : session.faceState.status === 'error'
-          ? '表情模型不可用，可关闭后重试'
-          : session.faceState.status === 'missing'
-            ? '脸部不清晰，暂停微笑提醒'
-            : session.faceState.status === 'active'
-              ? '本地观察嘴角 · 不判断情绪'
-              : '开始练习后启用';
+    $('faceStatus').textContent =
+      !s.smile && !s.showDetection
+        ? '未开启 · 眼神功能暂缓'
+        : session.faceState.status === 'loading'
+          ? '加载本地表情模型…'
+          : session.faceState.status === 'error'
+            ? '表情模型不可用，可关闭后重试'
+            : session.faceState.status === 'missing'
+              ? '脸部不清晰，暂停微笑提醒'
+              : session.faceState.status === 'active'
+                ? s.smile
+                  ? '本地观察嘴角 · 不判断情绪'
+                  : '仅显示检测结果 · 微笑建议未开启'
+                : '开始练习后启用';
   }
 
   function renderMetrics(t, s, p, validPose) {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { runRehearsalFlow } from '../stagecue/tests/rehearsal/flow.browser.mjs';
+import { runRehearsalDiagnostics } from '../stagecue/tests/rehearsal/diagnostics.browser.mjs';
 
 const rehearsalOnly = process.argv.includes('--rehearsal-only');
 const source = path.resolve(process.env.STAGECUE_SMOKE_ROOT || 'stagecue');
@@ -154,6 +155,8 @@ try {
   }
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalFlow(context, base)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

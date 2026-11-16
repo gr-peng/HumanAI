@@ -12,6 +12,8 @@ import {
 } from './session.mjs';
 import { FaceInput } from './face-input.mjs';
 import { BrowserSpeech } from './browser-speech.mjs';
+import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mjs';
+import { createDetectionView } from './detection-view.mjs';
 
 const session = createRehearsalState();
 let confirmIssue = null,
@@ -71,11 +73,34 @@ function showPartial(segment) {
   $('transcriptEmpty').hidden = true;
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
-const face = new FaceInput($('cameraVideo'), (state) => {
-  session.faceState = state;
-  if (state.status === 'error') session.faceFailed = true;
-});
+const face = new FaceInput(
+  $('cameraVideo'),
+  (state) => {
+    session.faceState = state;
+    if (state.status === 'error') session.faceFailed = true;
+  },
+  { onObservation: observeInput },
+);
 const now = () => sessionTime(session);
+function observeInput(event) {
+  // Online recognition has its own status; AudioInput still supplies local levels.
+  if (event.kind === 'asr' && session.browserMode) return;
+  observe(session.diagnostics, event, now());
+}
+function observeBrowserResult(segment) {
+  if (!segment) return;
+  observe(
+    session.diagnostics,
+    {
+      kind: 'asr',
+      status: segment.valid === false ? 'error' : 'active',
+      at: performance.now(),
+      inferenceMs: null,
+      measurements: { start: segment.start, end: segment.end, resultAt: performance.now() },
+    },
+    now(),
+  );
+}
 const announce = (message) => {
   $('notice').textContent = message;
   $('notice').hidden = !message;
@@ -96,6 +121,7 @@ function settings() {
     head: $('goalHead').checked,
     smile: $('goalSmile').checked,
     hasScript: !!$('referenceScript').value.trim(),
+    showDetection: $('showDetections').checked,
   };
 }
 function markReady() {
@@ -132,6 +158,7 @@ const camera = new PoseInput($('cameraVideo'), {
   now,
   onReady: markReady,
   onStatus: (s, t) => status('camera', s, t),
+  onObservation: observeInput,
   onFrame: (points, t, aspect) => {
     session.poseState = session.pose.update(poseFeatures(points, aspect), t);
     session.poseAt = t;
@@ -143,6 +170,7 @@ const camera = new PoseInput($('cameraVideo'), {
 });
 const audio = new AudioInput({
   now,
+  onObservation: observeInput,
   onReady: markReady,
   onStatus: (s, t) => status('audio', s, t),
   onLevel: ({ rms, voiceActive: speaking }) => {
@@ -165,12 +193,30 @@ const audio = new AudioInput({
 });
 const browserSpeech = new BrowserSpeech({
   now,
-  onPartial: showPartial,
-  onResult: acceptSegment,
-  onStatus: (s, t) => status('audio', s, t),
+  onPartial: (segment) => {
+    observeBrowserResult(segment);
+    showPartial(segment);
+  },
+  onResult: (segment) => {
+    observeBrowserResult(segment);
+    acceptSegment(segment);
+  },
+  onStatus: (s, t) => {
+    observe(
+      session.diagnostics,
+      { kind: 'asr', status: s, at: performance.now(), message: t },
+      now(),
+    );
+    status('audio', s, t);
+  },
 });
 const view = createRehearsalView({ session, now, settings, camera, audio, recordSettings });
 const { drawPose, drawOverlays } = view;
+const renderDetection = createDetectionView(
+  $('detectionRows'),
+  $('detectionSummary'),
+  $('exportDiagnostics'),
+);
 
 function acceptSegment(segment) {
   if (!['starting', 'active', 'finishing'].includes(session.phase)) return;
@@ -348,6 +394,7 @@ async function start() {
   await Promise.allSettled(jobs);
   if (epoch !== session.generation) return;
   if (!camera.active && !audio.active) {
+    render(); // Capture startup failures before device cleanup replaces their states.
     camera.stop();
     audio.cancel();
     setPhase('idle');
@@ -414,9 +461,11 @@ function render() {
     p = session.pace.snapshot(session.phase === 'finishing' ? session.endTime : t),
     live = ['starting', 'active'].includes(session.phase);
   const extraCandidates = voiceFeedback(p, t, s);
-  if (session.phase === 'active' && camera.active && s.smile && !session.faceFailed) face.start();
-  else if ((!camera.active || !s.smile) && (face.model || face.loading)) face.stop();
+  const needsFace = s.smile || s.showDetection;
+  if (session.phase === 'active' && camera.active && needsFace && !session.faceFailed) face.start();
+  else if ((!camera.active || !needsFace) && (face.model || face.loading)) face.stop();
   view.renderFaceStatus(s);
+  drawPose(session.lastPoints);
   drawOverlays();
   const validPose = camera.active && t - session.poseAt < 1 ? session.poseState : null;
   view.renderMetrics(t, s, p, validPose);
@@ -442,10 +491,43 @@ function render() {
       });
       session.lastMetricAt = t;
     }
-    if (t >= 1800) stop('本轮已达到 30 分钟，已自动结束并释放设备。');
-    if (!camera.active && !audio.active) stop('设备连接已中断，本轮练习已结束。');
   }
   view.renderCueCard(t, live);
+  const rows = diagnosticSnapshot({
+    session,
+    settings: s,
+    pace: p,
+    now: t,
+    wallNow: performance.now(),
+    cameraActive: camera.active,
+    audioActive: audio.active,
+    overlays: {
+      head: !$('headCue').hidden,
+      body: !$('idealPose').hidden,
+      smile: !$('smileCue').hidden,
+      card: $('cueCard').classList.contains('has-cue') ? session.currentCue?.id : null,
+    },
+  });
+  if (
+    live ||
+    (session.diagnostics.history.length && session.diagnostics.lastPhase !== session.phase)
+  )
+    recordDiagnostics(session.diagnostics, rows, t);
+  session.diagnostics.lastPhase = session.phase;
+  renderDetection(
+    rows,
+    session.diagnostics.history.length > 0 || session.diagnostics.failures.length > 0,
+  );
+  const failure = session.diagnostics.failures.at(-1);
+  $('detectionFailure').hidden = !failure;
+  $('detectionFailure').textContent = failure
+    ? `本轮最近故障 · ${format(failure.time)} ${{ pose: '身体输入', face: '面部输入', audio: '音频输入', asr: '字幕引擎' }[failure.kind]}：${failure.message}。当前输入状态见下方。`
+    : '';
+  // Keep the failing input in the trace before automatic stop clears device state.
+  if (session.phase === 'active') {
+    if (t >= 1800) stop('本轮已达到 30 分钟，已自动结束并释放设备。');
+    else if (!camera.active && !audio.active) stop('设备连接已中断，本轮练习已结束。');
+  }
 }
 function recordSettings() {
   if (['starting', 'active'].includes(session.phase))
@@ -453,6 +535,7 @@ function recordSettings() {
 }
 $('start').addEventListener('click', () =>
   start().catch((error) => {
+    face.stop();
     camera.stop();
     browserSpeech.cancel();
     audio.cancel();
@@ -478,6 +561,42 @@ $('toggleCues').addEventListener('click', () => {
   $('toggleCues').setAttribute('aria-pressed', String(session.muted));
   session.settingsHistory.push({ time: now(), remindersMuted: session.muted });
   render();
+});
+$('showDetections').addEventListener('change', () => {
+  session.faceFailed = false;
+  if ($('showDetections').checked) $('detectionDetails').open = true;
+  recordSettings();
+  render();
+});
+$('exportDiagnostics').addEventListener('click', () => {
+  const report = {
+    schema: 'stagecue-diagnostics-v1',
+    startedAt: session.startedAt,
+    durationSeconds: now(),
+    settings: session.settingsHistory,
+    timebase: {
+      time: 'session seconds',
+      inputTimeSeconds: 'session seconds',
+      resultAgeMs: 'milliseconds',
+      inferenceMs: 'milliseconds',
+    },
+    history: session.diagnostics.history,
+    failures: session.diagnostics.failures,
+    droppedSamples: session.diagnostics.droppedSamples,
+    limitations: [
+      'Sampled observations and rule decisions, not recognition accuracy',
+      'No raw audio, video, landmarks or transcript included',
+      'ASR valid means processing completed, not transcript confidence',
+    ],
+  };
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
+  );
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stagecue-diagnostics-${(session.startedAt || new Date().toISOString()).replace(/[:.]/g, '-')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 $('language').addEventListener('change', () => {
   const zh = $('language').value === 'chinese';

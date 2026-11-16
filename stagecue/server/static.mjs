@@ -7,6 +7,8 @@ export const publicFiles = new Set([
   'rehearsal/face-input.mjs',
   'rehearsal/session.mjs',
   'rehearsal/view.mjs',
+  'rehearsal/detection-view.mjs',
+  'rehearsal/diagnostics.mjs',
   'rehearsal/tracking.mjs',
   'rehearsal/cues.mjs',
   'rehearsal/coaching.mjs',
