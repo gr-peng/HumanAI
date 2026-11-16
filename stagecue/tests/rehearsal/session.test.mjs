@@ -34,6 +34,12 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.headState = { ready: true };
   session.faceFailed = true;
   session.muted = true;
+  session.lastPoints = [{ x: 0.4, y: 0.3 }];
+  session.faceState = { status: 'active', points: [{ x: 0.4, y: 0.3 }] };
+  session.voiceActive = true;
+  session.diagnostics.inputs.pose = { points: session.lastPoints };
+  session.diagnostics.history.push({ time: 1 });
+  session.diagnostics.failures.push({ time: 2, kind: 'face', message: 'Old failure' });
   const settings = { language: 'chinese', minRate: 180, maxRate: 260, posture: true };
   resetRehearsalState(session, settings, '今天分享一个想法');
   assert.notEqual(session.pace, firstPace);
@@ -48,6 +54,12 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.headState, null);
   assert.equal(session.faceFailed, false);
   assert.equal(session.muted, false);
+  assert.equal(session.lastPoints, null);
+  assert.deepEqual(session.faceState, { status: 'off' });
+  assert.equal(session.voiceActive, false);
+  assert.deepEqual(session.diagnostics.inputs, {});
+  assert.deepEqual(session.diagnostics.history, []);
+  assert.deepEqual(session.diagnostics.failures, []);
   assert.equal(session.generation, 4);
   assert.equal(session.browserMode, true);
   assert.equal(session.deviceStates.audio, 'active');

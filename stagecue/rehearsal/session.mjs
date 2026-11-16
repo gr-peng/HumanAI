@@ -1,6 +1,7 @@
 import { PaceTracker, PoseTracker } from './tracking.mjs';
 import { CuePolicy } from './cues.mjs';
 import { HeadCoach, ScriptGuide } from './coaching.mjs';
+import { createDiagnostics } from './diagnostics.mjs';
 
 // State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
 export function createRehearsalState() {
@@ -36,6 +37,7 @@ export function createRehearsalState() {
     browserMode: false,
     partialSegment: null,
     committedEnd: 0,
+    diagnostics: createDiagnostics(),
   };
 }
 
@@ -62,6 +64,10 @@ export function resetRehearsalState(session, settings, script) {
   session.voiceWindows = [];
   session.reference = new ScriptGuide(script, settings.language);
   session.faceFailed = false;
+  session.lastPoints = null;
+  session.faceState = { status: 'off' };
+  session.voiceActive = false;
+  session.diagnostics = createDiagnostics();
 }
 
 // The session clock is in seconds; performance timestamps are milliseconds.

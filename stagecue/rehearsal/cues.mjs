@@ -5,6 +5,7 @@ export class CuePolicy {
     this.snoozedUntil = 0;
     this.firstSeen = new Map();
     this.sentTime = false;
+    this.decisions = [];
   }
   snooze(now, seconds = 30) {
     this.snoozedUntil = now + seconds;
@@ -49,7 +50,30 @@ export class CuePolicy {
     const ids = new Set(candidates.map((c) => c.id));
     for (const key of this.firstSeen.keys()) if (!ids.has(key)) this.firstSeen.delete(key);
     for (const c of candidates) if (!this.firstSeen.has(c.id)) this.firstSeen.set(c.id, now);
-    if (!enabled || now < this.snoozedUntil || now - this.last < settings.cooldown) return null;
+    const blocked = !enabled
+      ? ['muted', '用户已暂停提醒']
+      : now < this.snoozedUntil
+        ? ['snoozed', '用户已延后提醒']
+        : now - this.last < settings.cooldown
+          ? ['cooldown', '尚在全局提醒间隔内']
+          : null;
+    this.decisions = candidates.map((c) => {
+      const ageSeconds = now - this.firstSeen.get(c.id);
+      return {
+        id: c.id,
+        type: c.type,
+        ageSeconds,
+        status: blocked?.[0] || 'waiting',
+        reason:
+          blocked?.[1] ||
+          (c.type !== 'timer' && ageSeconds < 2
+            ? '候选需持续至少 2 秒'
+            : voiceActive && c.type !== 'timer' && ageSeconds < 10
+              ? '等待说话停顿，或候选持续满 10 秒'
+              : '等待优先级选择'),
+      };
+    });
+    if (blocked) return null;
     const ready = candidates.filter(
       (c) =>
         c.type === 'timer' ||
@@ -58,6 +82,15 @@ export class CuePolicy {
     );
     const cue = ready.sort((a, b) => b.priority - a.priority)[0];
     if (!cue) return null;
+    for (const decision of this.decisions) {
+      if (decision.id === cue.id) {
+        decision.status = 'displayed';
+        decision.reason = '已发送到提醒卡';
+      } else if (ready.some((candidate) => candidate.id === decision.id)) {
+        decision.status = 'priority';
+        decision.reason = '本次优先显示另一条提醒';
+      }
+    }
     this.last = now;
     this.firstSeen.delete(cue.id);
     if (cue.type === 'timer') this.sentTime = true;

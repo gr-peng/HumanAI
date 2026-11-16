@@ -1,6 +1,7 @@
 import { resample } from '../shared/audio.mjs';
 import { assets } from '../shared/runtime/assets.mjs';
 import { createPoseModel } from '../shared/runtime/models.mjs';
+import { captureVideoFrame } from './video-frame.mjs';
 import { voiceStats } from './coaching.mjs';
 const abort = () => new DOMException('已取消', 'AbortError');
 export function deviceError(error, label) {
@@ -12,12 +13,32 @@ export function deviceError(error, label) {
 }
 
 export class PoseInput {
-  constructor(video, { onFrame, onStatus, onReady, now }) {
-    Object.assign(this, { video, onFrame, onStatus, onReady, now, generation: 0, active: false });
+  constructor(video, { onFrame, onStatus, onReady, now, onObservation = () => {} }) {
+    Object.assign(this, {
+      video,
+      onFrame,
+      onStatus,
+      onReady,
+      now,
+      onObservation,
+      generation: 0,
+      active: false,
+    });
+  }
+  observe(status, details = {}) {
+    this.onObservation({
+      kind: 'pose',
+      status,
+      at: performance.now(),
+      points: null,
+      poseConnections: [],
+      ...details,
+    });
   }
   async start() {
     const generation = ++this.generation;
     this.onStatus('loading', '加载本地姿态模型…');
+    this.observe('loading');
     const model = await createPoseModel(
       {
         runningMode: 'VIDEO',
@@ -27,15 +48,20 @@ export class PoseInput {
         minTrackingConfidence: 0.6,
       },
       () => generation === this.generation,
-    );
+    ).catch((error) => {
+      if (generation === this.generation) this.observe('error', { message: error.message });
+      throw error;
+    });
     if (!model) throw abort();
     if (generation !== this.generation) {
       model.close();
       throw abort();
     }
     this.model = model;
+    this.poseConnections = model.constructor.POSE_CONNECTIONS || [];
     try {
       this.onStatus('permission', '等待摄像头权限…');
+      this.observe('loading', { message: '等待摄像头权限' });
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
@@ -56,6 +82,7 @@ export class PoseInput {
       this.onEnded = () => {
         this.stop();
         this.onStatus('error', '摄像头已断开，姿态反馈已暂停。');
+        this.observe('error', { message: '摄像头已断开' });
       };
       stream.getTracks().forEach((t) => t.addEventListener('ended', this.onEnded));
       this.active = true;
@@ -65,7 +92,10 @@ export class PoseInput {
       this.onStatus('active', '摄像头已连接');
       this.loop();
     } catch (error) {
-      if (generation === this.generation) this.stop();
+      if (generation === this.generation) {
+        this.stop();
+        this.observe('error', { message: error.message });
+      }
       throw error;
     }
   }
@@ -80,15 +110,27 @@ export class PoseInput {
       this.last = timestamp;
       this.lastVideo = this.video.currentTime;
       try {
-        const result = this.model.detectForVideo(this.video, timestamp);
-        this.onFrame(
-          result.landmarks[0] || null,
-          this.now(),
-          this.video.videoWidth / this.video.videoHeight,
-        );
+        this.inputFrame = captureVideoFrame(this.video, this.inputFrame);
+        const result = this.model.detectForVideo(this.inputFrame, timestamp);
+        const points = result.landmarks[0] || null;
+        this.observe(points ? 'active' : 'missing', {
+          at: timestamp,
+          inferenceMs: performance.now() - timestamp,
+          points,
+          poseConnections: this.poseConnections || [],
+          measurements: {
+            frameTime: this.video.currentTime,
+            aspectRatio: this.video.videoWidth / this.video.videoHeight,
+            sourceWidth: this.video.videoWidth,
+            sourceHeight: this.video.videoHeight,
+            landmarkCount: points?.length || 0,
+          },
+        });
+        this.onFrame(points, this.now(), this.video.videoWidth / this.video.videoHeight);
       } catch (error) {
         this.stop();
         this.onStatus('error', `姿态检测中断：${error.message}`);
+        this.observe('error', { message: error.message });
         return;
       }
     }
@@ -106,18 +148,29 @@ export class PoseInput {
     this.video.srcObject = null;
     this.model?.close();
     this.model = null;
+    this.inputFrame = undefined;
     this.onFrame(null, this.now(), 4 / 3);
+    this.observe('off');
   }
 }
 
 export class AudioInput {
-  constructor({ onLevel, onResult, onPartial = () => {}, onStatus, onReady, now }) {
+  constructor({
+    onLevel,
+    onResult,
+    onPartial = () => {},
+    onStatus,
+    onReady,
+    now,
+    onObservation = () => {},
+  }) {
     Object.assign(this, {
       onLevel,
       onResult,
       onPartial,
       onStatus,
       onReady,
+      onObservation,
       now,
       generation: 0,
       requestId: 0,
@@ -128,6 +181,36 @@ export class AudioInput {
       queue: [],
       processing: false,
       previewAt: 0,
+    });
+  }
+  observe(kind, status, details = {}) {
+    this.onObservation({
+      kind,
+      status,
+      at: performance.now(),
+      ...details,
+    });
+  }
+  observeAsr(status, details = {}) {
+    if (status === 'loading' || status === 'off') this.lastAsrResult = null;
+    if (Number.isFinite(details.inferenceMs))
+      this.lastAsrResult = {
+        inferenceMs: details.inferenceMs,
+        resultAt: performance.now(),
+        resultStart: details.measurements?.start,
+        resultEnd: details.measurements?.end,
+      };
+    this.observe('asr', status, {
+      inferenceMs: this.lastAsrResult?.inferenceMs ?? null,
+      ...details,
+      measurements: {
+        queueDepth: this.queue.length + (this.partialJob ? 1 : 0),
+        busy: this.processing,
+        resultAt: this.lastAsrResult?.resultAt ?? null,
+        resultStart: this.lastAsrResult?.resultStart ?? null,
+        resultEnd: this.lastAsrResult?.resultEnd ?? null,
+        ...details.measurements,
+      },
     });
   }
   request(data, type, timeoutMs = 90000) {
@@ -170,10 +253,13 @@ export class AudioInput {
     this.previewAt = 0;
     this.partialJob = null;
     this.onStatus('loading', '加载本地语音模型…');
-    if (transcribe) this.worker = new Worker(assets.speechWorker, { type: 'module' });
+    this.observe('audio', 'loading');
+    this.observeAsr(transcribe ? 'loading' : 'off');
     try {
+      if (transcribe) this.worker = new Worker(assets.speechWorker, { type: 'module' });
       if (transcribe) await this.request({ type: 'init' }, 'ready');
       if (generation !== this.generation) throw abort();
+      if (transcribe) this.observeAsr('active');
       this.onStatus('permission', '等待麦克风权限…');
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -205,11 +291,17 @@ export class AudioInput {
       this.onEnded = () => {
         this.cancel();
         this.onStatus('error', '麦克风已断开，语速反馈已暂停。');
+        this.observe('audio', 'error', { message: '麦克风已断开' });
       };
       stream.getTracks().forEach((t) => t.addEventListener('ended', this.onEnded));
       this.onStatus('active', '增量收音 · 临时字幕随识别更新');
+      this.observe('audio', 'active', { measurements: { sampleRate: context.sampleRate } });
     } catch (error) {
-      if (generation === this.generation) this.cancel();
+      if (generation === this.generation) {
+        this.cancel();
+        this.observe('audio', 'error', { message: error.message });
+        if (transcribe) this.observeAsr('error', { message: error.message });
+      }
       throw error;
     }
   }
@@ -225,6 +317,15 @@ export class AudioInput {
     this.samplesSeen += samples.length;
     if (speaking) this.voiceSamples += samples.length;
     const duration = this.count / this.context.sampleRate;
+    this.observe('audio', 'active', {
+      measurements: {
+        rms,
+        voiceActive: this.now() - this.lastVoice < 0.4,
+        sampleRate: this.context.sampleRate,
+        bufferSeconds: duration,
+        sampleEnd: this.audioOrigin + this.samplesSeen / this.context.sampleRate,
+      },
+    });
     if (
       duration >= 8 ||
       (duration >= 2 &&
@@ -260,6 +361,7 @@ export class AudioInput {
       language: this.language,
       partial: true,
     };
+    this.observeAsr('active');
     this.pump();
   }
   flush() {
@@ -321,8 +423,13 @@ export class AudioInput {
         valid: false,
         reason: '识别跟不上，已跳过过期片段',
       });
+      this.observeAsr('active', {
+        message: '识别跟不上，已跳过过期片段',
+        measurements: { skippedStart: skipped.start, skippedEnd: skipped.end },
+      });
     }
     this.queue.push(job);
+    this.observeAsr('active');
     this.pump();
   }
   async pump() {
@@ -334,12 +441,25 @@ export class AudioInput {
         const job = this.queue.length ? this.queue.shift() : this.partialJob;
         if (job === this.partialJob) this.partialJob = null;
         this.onStatus('transcribing', '正在增量识别 · 临时文字可能修订');
+        const requestedAt = performance.now();
+        this.observeAsr('active', {
+          measurements: { start: job.start, end: job.end, partial: !!job.partial },
+        });
         const result = await this.request(
           { type: 'transcribe', audio: job.audio, language: job.language },
           'result',
           45000,
         );
         if (generation !== this.generation) break;
+        this.observeAsr('active', {
+          inferenceMs: result.inferenceMs,
+          measurements: {
+            start: job.start,
+            end: job.end,
+            partial: !!job.partial,
+            requestMs: performance.now() - requestedAt,
+          },
+        });
         const segment = {
           start: job.start,
           end: job.end,
@@ -360,9 +480,13 @@ export class AudioInput {
       if (generation === this.generation) {
         this.cancel();
         this.onStatus('error', error.message);
+        this.observeAsr('error', { message: error.message });
       }
     } finally {
-      if (generation === this.generation) this.processing = false;
+      if (generation === this.generation) {
+        this.processing = false;
+        this.observeAsr('active');
+      }
     }
   }
   releaseCapture() {
@@ -380,6 +504,7 @@ export class AudioInput {
     this.node = null;
     this.mute = null;
     this.onLevel({ rms: 0, voiceActive: false });
+    this.observe('audio', 'off');
     const context = this.context;
     this.context = null;
     if (context && context.state !== 'closed') context.close().catch(() => {});
@@ -409,5 +534,6 @@ export class AudioInput {
     if (this.partialJob) new Float32Array(this.partialJob.audio).fill(0);
     this.partialJob = null;
     this.onPartial(null);
+    this.observeAsr('off');
   }
 }
