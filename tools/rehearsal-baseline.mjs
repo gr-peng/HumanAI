@@ -90,14 +90,14 @@ export function replayTrace(trace) {
     const extraCandidates = h?.tilted
       ? [{ id: 'head', type: 'head', priority: 2, title: '头部回到自然位置' }]
       : [];
-    const cue = policy.choose({
+    const events = policy.update({
       now: time,
       pose: p,
       voiceActive: false,
       settings,
       extraCandidates,
     });
-    if (cue) cues.push({ time, id: cue.id });
+    for (const cue of events) cues.push({ time, id: cue.id });
     timeline.push({
       time,
       valid: p.valid,

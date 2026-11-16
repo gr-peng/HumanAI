@@ -32,7 +32,7 @@
         <div>
           <p class="eyebrow">01 / LIVE REHEARSAL</p>
           <h1>上台之前，<span>先找到表达的节奏。</span></h1>
-          <p class="intro">左侧看声音建议，字幕核对疑似口误，画面内接收姿态提醒。</p>
+          <p class="intro">画面内查看语速与姿态提示，左侧核对依据，字幕核对疑似口误。</p>
         </div>
         <div class="session-state">
           <span id="stateDot" class="dot"></span><span id="sessionState">准备开始</span>
@@ -65,6 +65,10 @@
             </div>
             <h2 id="cueTitle" aria-live="polite">先专注于你想说的话。</h2>
             <p id="cueEvidence">有可靠、持续的信号时，才会出现一条简短建议。</p>
+            <div id="voiceCue" class="additional-cue" hidden>
+              <strong id="voiceCueTitle"></strong>
+              <p id="voiceCueEvidence"></p>
+            </div>
             <button id="snooze" class="snooze" disabled>稍后提醒 · 30 秒</button>
           </section>
         </aside>
@@ -81,7 +85,10 @@
             </div>
             <div class="stage-overlay" aria-hidden="true">
               <div id="headCue" class="body-cue" hidden>↔ 头部回到自然位置</div>
-              <div id="smileCue" class="body-cue" hidden><b>🙂</b>试着带一点微笑</div>
+              <div id="faceCues" class="face-cues" hidden>
+                <div id="paceCue" class="body-cue pace-cue" hidden></div>
+                <div id="smileCue" class="body-cue" hidden><b>🙂</b>试着带一点微笑</div>
+              </div>
               <svg id="idealPose" class="ideal-pose" viewBox="0 0 110 170" hidden>
                 <circle cx="55" cy="23" r="13" />
                 <path d="M55 37v65M23 60h64M23 60l-8 40M87 60l8 40M55 102l-25 54M55 102l25 54" />
@@ -107,7 +114,8 @@
             </div>
           </div>
           <p class="overlay-legend">
-            出现提醒时：🙂 试着微笑 · 黄色火柴人提示回到自然站姿 · 歪头提示回到个人基线。
+            Slow down ↓ 放慢 · Speed up ↑ 加快 · 🙂 可选微笑提示 ·
+            黄色火柴人提示回到自然站姿。不同类型可同时显示。
           </p>
           <div class="transport">
             <div class="transport-status">
@@ -318,7 +326,7 @@
               /></label>
             </div>
             <label class="cooldown-label" for="cooldown"
-              >提醒间隔 <output id="cooldownLabel">20 秒</output></label
+              >重复提醒记录间隔 <output id="cooldownLabel">20 秒</output></label
             ><input
               id="cooldown"
               class="slider"
@@ -328,7 +336,9 @@
               step="5"
               value="20"
             />
-            <p class="settings-note">声音卡片一次一条，优先等你停顿。</p>
+            <p class="settings-note">
+              画面提示可同时出现；问题持续时保持显示，间隔只限制重复记录。
+            </p>
           </section>
 
           <section class="device-panel panel">

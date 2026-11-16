@@ -176,20 +176,20 @@ document.getElementById('run').onclick = async () => {
         cooldown: 20,
         unit: '词/分',
       };
-    policy.choose({
+    policy.update({
       now: 0,
       pace: { rate: 210, reliable: true, duration: 24 },
       settings,
       voiceActive: true,
     });
-    const cue = policy.choose({
+    const cues = policy.update({
       now: 3,
       pace: { rate: 210, reliable: true, duration: 24 },
       settings,
       voiceActive: false,
     });
-    if (cue?.id !== 'fast') throw new Error('Cue scheduling failed');
-    log('PASS · 明确标记的合成事件验证提醒策略', cue);
+    if (!cues.some((cue) => cue.id === 'fast')) throw new Error('Cue scheduling failed');
+    log('PASS · 明确标记的合成事件验证提醒策略', cues);
     output.textContent += '全部自检通过。原始音视频未上传。\n';
   } catch (error) {
     log('FAIL', error.stack || error.message);

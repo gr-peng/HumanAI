@@ -42,6 +42,14 @@
 
 “导出诊断记录”使用独立的 `stagecue-diagnostics-v1`，包含 `startedAt`、`durationSeconds`、`settings`、`timebase`、`history`、`failures`、`droppedSamples` 和 `limitations`。`failures` 保存最近 100 条 `{time, kind, message}`，在错误发生时立即记录，避免启动失败或自动结束的设备清理抹去故障原因。导出不含音视频、关键点坐标或字幕正文。原有 `stagecue-session-v2` 练习报告的字段保持不变。重新开始一轮会清空诊断、视觉缓存和声音活动状态；暂停或延后提醒不会暂停观测。
 
+## 实时当前提示与提醒历史
+
+`rehearsal/cues.mjs` 的私有策略入口为 `CuePolicy.update(input)`：返回本次新增的历史事件数组，`policy.active` 保存当前有效提示，`policy.decisions` 供诊断解释。应用、自检和规则基线工具使用同一入口。每个 `type` 至多一条，不同类型可并存；`pace` 的 fast/slow、`posture` 的 sway/lean 互斥。`smile` 是可选嘴角动作建议，不是情绪分类。
+
+普通候选稳定约 2 秒即可显示，不等待讲话停顿；head/smile 已在各自分析中完成持续性判断，不再追加等待。语速方向只能在正在讲话时建立，短暂停顿最多保留该方向 3 秒，恢复目标范围、失效或过期即撤下。Face 的低微笑计时约 2 秒，缺少脸点或观测中断超过一秒后重新计时。
+
+画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；重复间隔限制同一建议的新历史记录，不隐藏有效的持续提示，也不阻塞其他类型。计时提示每轮一次，显示 8 秒。`stagecue-session-v2` 的结构和秒数基准不变，`cues` 是去重后的已展示提醒记录，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启微笑目标。
+
 ## 共享语音 worker
 
 实现：[speech-worker.mjs](../stagecue/shared/runtime/speech-worker.mjs)。调用路径从 [assets.mjs](../stagecue/shared/runtime/assets.mjs) 读取。

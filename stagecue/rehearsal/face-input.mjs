@@ -87,6 +87,8 @@ export class FaceInput {
       this.video.readyState >= 2 &&
       this.video.currentTime !== this.lastVideo
     ) {
+      // A gap without observations is not evidence of a continuous expression.
+      if (t - this.last >= 1000) this.neutralSince = null;
       this.last = t;
       this.lastVideo = this.video.currentTime;
       try {
@@ -95,7 +97,7 @@ export class FaceInput {
           categories = result.faceBlendshapes[0]?.categories,
           inferenceMs = performance.now() - t,
           points = result.faceLandmarks?.[0] || null;
-        if (!categories) {
+        if (!categories?.length || !points?.length) {
           this.neutralSince = null;
           this.publish({ status: 'missing', at: t, inferenceMs, points });
         } else {
@@ -106,7 +108,7 @@ export class FaceInput {
           this.publish({
             status: 'active',
             smile,
-            remind: this.neutralSince !== null && t - this.neutralSince > 8000,
+            remind: this.neutralSince !== null && t - this.neutralSince >= 2000,
             at: t,
             points,
             inferenceMs,
