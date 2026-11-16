@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 // Exercise the real page, tracker, scheduler and report. Only the external
-// SpeechRecognition boundary is scripted; capture uses Chromium's fake device.
+// SpeechRecognition and vocal-activity boundaries are scripted; capture uses
+// Chromium's fake device (its beeps are independent of Playwright's test clock).
 export async function runRehearsalFlow(context, base) {
   const page = await context.newPage();
   const errors = [];
@@ -24,6 +25,16 @@ export async function runRehearsalFlow(context, base) {
   try {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto(base, { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const { AudioInput } = await import('/rehearsal/sensors.mjs');
+      const start = AudioInput.prototype.start;
+      AudioInput.prototype.start = async function (...args) {
+        await start.apply(this, args);
+        const onLevel = this.onLevel;
+        this.onLevel = (data) => onLevel({ ...data, voiceActive: this.active });
+        this.onLevel({ rms: 0.03 });
+      };
+    });
     await page.locator('#useCamera').uncheck();
     await page.locator('#captionProvider').selectOption('browser');
     await page.locator('#onlineSpeechConsent').check();
@@ -59,20 +70,21 @@ export async function runRehearsalFlow(context, base) {
     assert.equal(await page.locator('.transcript-line:not(.provisional)').count(), 1);
     assert.equal(await page.locator('#rate').textContent(), '240');
     assert.match(await page.locator('#rateDetail').textContent(), /10 秒窗口.*秒前/);
-    assert.match(await page.locator('#paceAdvice').textContent(), /Slow down/);
+    assert.match(await page.locator('#paceAdvice').textContent(), /当前偏快/);
     assert.equal(
       await page.locator('#history li').count(),
       0,
       'reminders must wait for persistence',
     );
 
-    // The scheduler can wait for a pause, or at most ten seconds of speech.
-    // Stop advancing as soon as it fires so the eight-second cue card is visible.
-    for (let i = 0; i < 44 && !(await page.locator('#history li').count()); i++)
+    // A stable visual suggestion is shown during speech, without waiting for a pause.
+    for (let i = 0; i < 12 && !(await page.locator('#history li').count()); i++)
       await page.clock.runFor(250);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('#history li').count(), 1);
-    assert.equal(await page.locator('#cueTitle').textContent(), '稍慢一点，留出理解的空间');
+    assert.equal(await page.locator('#cueTitle').textContent(), 'Slow down ↓ · 稍慢一点');
+    assert.equal(await page.locator('#paceCue').textContent(), 'Slow down ↓');
+    assert.equal(await page.locator('#faceCues').getAttribute('data-placement'), 'fixed');
     assert.match(await page.locator('#cueEvidence').textContent(), /240.*160/);
     assert.equal(await page.locator('#cueCount').textContent(), '1 条提醒');
     await page.getByRole('button', { name: '有帮助', exact: true }).click();
@@ -115,7 +127,7 @@ export async function runRehearsalFlow(context, base) {
     assert.equal(report.cues.length, 1);
     assert.equal(report.cues[0].id, 'fast');
     assert.equal(report.cues[0].feedback, 'helpful');
-    assert.ok(report.cues[0].time >= 12 && report.cues[0].time <= 21);
+    assert.ok(report.cues[0].time >= 12 && report.cues[0].time <= 13.5);
     assert.ok(report.durationSeconds > 26);
     assert.ok(report.metrics.some((metric) => metric.rate === 240 && metric.rateCoverage === 1));
     // Exported metric timestamps are rounded to tenths of a second.

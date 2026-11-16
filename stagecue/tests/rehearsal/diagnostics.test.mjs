@@ -55,42 +55,36 @@ function input() {
   };
 }
 
-test('policy explains persistence, speech waiting and cooldown without changing scheduling', () => {
+test('policy explains stability waiting and persistent display without waiting for speech pauses', () => {
   const policy = new CuePolicy(),
     args = { settings, pace: fast, voiceActive: true };
-  assert.equal(policy.choose({ ...args, now: 0 }), null);
+  assert.deepEqual(policy.update({ ...args, now: 0 }), []);
   assert.equal(policy.decisions[0].status, 'waiting');
   assert.match(policy.decisions[0].reason, /2 秒/);
-  assert.equal(policy.choose({ ...args, now: 3 }), null);
-  assert.match(policy.decisions[0].reason, /停顿/);
-  assert.equal(policy.choose({ ...args, now: 4, voiceActive: false }).id, 'fast');
+  assert.equal(policy.update({ ...args, now: 2 })[0].id, 'fast');
   assert.equal(policy.decisions[0].status, 'displayed');
-  assert.equal(policy.choose({ ...args, now: 5 }), null);
-  assert.equal(policy.decisions[0].status, 'cooldown');
-  policy.choose({ ...args, now: 6, pace: null });
+  assert.deepEqual(policy.update({ ...args, now: 3 }), []);
+  assert.equal(policy.decisions[0].status, 'displayed');
+  policy.update({ ...args, now: 4, pace: null });
   assert.deepEqual(policy.decisions, []);
 });
 
-test('policy separately explains mute, snooze, priority and the existing slow-pause limitation', () => {
+test('policy explains mute and snooze while different types become displayable together', () => {
   const policy = new CuePolicy(),
-    args = { settings, pace: fast, voiceActive: false };
-  policy.choose({ ...args, now: 0, enabled: false });
+    args = { settings, pace: fast, voiceActive: true };
+  policy.update({ ...args, now: 0, enabled: false });
   assert.equal(policy.decisions[0].status, 'muted');
   policy.snooze(1);
-  policy.choose({ ...args, now: 2 });
+  policy.update({ ...args, now: 2 });
   assert.equal(policy.decisions[0].status, 'snoozed');
-  const cue = policy.choose({
+  const events = policy.update({
     ...args,
     now: 40,
     settings: { ...settings, timer: true, duration: 1 },
   });
-  assert.equal(cue.id, 'time');
-  assert.equal(policy.decisions.find((row) => row.id === 'fast').status, 'priority');
-  const slow = new CuePolicy();
-  slow.choose({ ...args, pace: { ...fast, rate: 90 }, now: 0, voiceActive: true });
-  assert.equal(slow.decisions[0].id, 'slow');
-  slow.choose({ ...args, pace: { ...fast, rate: 90 }, now: 3, voiceActive: false });
-  assert.deepEqual(slow.decisions, [], 'step 1 must not silently implement step 2');
+  assert.deepEqual(events.map((cue) => cue.id).sort(), ['fast', 'time']);
+  assert.equal(policy.decisions.find((row) => row.id === 'fast').status, 'displayed');
+  assert.equal(policy.decisions.find((row) => row.id === 'time').status, 'displayed');
 });
 
 test('diagnostics distinguish calibration, low quality, stale results and disabled reminders', () => {
@@ -110,83 +104,96 @@ test('diagnostics distinguish calibration, low quality, stale results and disabl
   assert.equal(rows.find((row) => row.id === 'pose').inferenceMs, 12);
 });
 
-test('actual overlay visibility remains separate from card cooldown and pause', () => {
+test('diagnostics report simultaneous pace and body overlays and the common pause control', () => {
   const args = input();
   args.session.poseState.sway = true;
-  args.session.policy.choose({
+  const policyInput = {
     settings,
     pace: fast,
     pose: args.session.poseState,
-    voiceActive: false,
-    now: 0,
+    voiceActive: true,
+  };
+  args.session.policy.update({ ...policyInput, now: 8 });
+  args.session.policy.update({ ...policyInput, now: 10 });
+  const rows = diagnosticSnapshot({
+    ...args,
+    overlays: { body: true, pace: true, card: null },
   });
-  args.session.policy.choose({
-    settings,
-    pace: fast,
-    pose: args.session.poseState,
-    voiceActive: false,
-    now: 3,
-  });
-  args.session.policy.choose({
-    settings,
-    pace: fast,
-    pose: args.session.poseState,
-    voiceActive: false,
-    now: 4,
-  });
-  const row = diagnosticSnapshot({ ...args, overlays: { body: true } }).find(
-    (row) => row.id === 'pose',
-  );
-  assert.equal(row.displayed, true);
-  assert.equal(row.rule, 'displayed');
-  assert.equal(row.candidates[0].status, 'cooldown');
-  args.session.policy.choose({
-    settings,
-    pace: fast,
-    pose: args.session.poseState,
-    voiceActive: false,
-    now: 5,
-    enabled: false,
-  });
+  for (const id of ['pose', 'pace']) {
+    const row = rows.find((row) => row.id === id);
+    assert.equal(row.displayed, true);
+    assert.equal(row.rule, 'displayed');
+    assert.equal(row.candidates[0].status, 'displayed');
+  }
+  args.session.policy.update({ ...policyInput, now: 11, enabled: false });
   args.session.muted = true;
-  const paused = diagnosticSnapshot(args).find((row) => row.id === 'pose');
-  assert.equal(paused.displayed, false);
-  assert.equal(paused.rule, 'muted');
+  for (const id of ['pose', 'pace']) {
+    const paused = diagnosticSnapshot(args).find((row) => row.id === id);
+    assert.equal(paused.displayed, false);
+    assert.equal(paused.rule, 'muted');
+  }
 });
 
-test('disabling a goal does not hide evidence that its existing card is still displayed', () => {
+test('a disabled goal has no current cue even when an old historical cue exists', () => {
   const args = input();
   args.settings = { ...settings, pace: false };
   args.session.currentCue = { id: 'fast', time: 9 };
-  const row = diagnosticSnapshot({ ...args, overlays: { card: 'fast' } }).find(
+  args.session.policy.update({ settings: args.settings, pace: fast, voiceActive: true, now: 10 });
+  const row = diagnosticSnapshot({ ...args, overlays: { pace: false, card: null } }).find(
     (item) => item.id === 'pace',
   );
-  assert.equal(row.displayed, true);
+  assert.equal(row.displayed, false);
   assert.equal(row.rule, 'off');
-  assert.match(row.reason, /此前的提示仍在显示/);
 });
 
-test('smile candidate exposes the current body/head coupling instead of saying normal', () => {
+test('smile diagnostics use face evidence and remain displayable without body or head tracking', () => {
   const args = input();
   args.session.faceState.remind = true;
   args.session.headState = null;
-  const row = diagnosticSnapshot(args).find((row) => row.id === 'face');
+  args.session.poseState = null;
+  observe(args.session.diagnostics, { kind: 'pose', status: 'missing', at: 10000 }, 10);
+  args.session.policy.update({ settings, face: args.session.faceState, now: 10 });
+  const row = diagnosticSnapshot({ ...args, overlays: { smile: true } }).find(
+    (row) => row.id === 'face',
+  );
   assert.equal(row.detection, 'tracked');
-  assert.equal(row.rule, 'suppressed');
-  assert.match(row.reason, /身体.*头部/);
+  assert.equal(row.rule, 'displayed');
+  assert.equal(row.displayed, true);
+  assert.equal(row.measurements.requiredNeutralMs, 2000);
+  assert.equal(row.candidates[0].id, 'smile');
+  assert.equal(row.candidates[0].status, 'displayed');
+  args.session.policy.update({ settings, face: args.session.faceState, now: 11, enabled: false });
   args.session.muted = true;
   assert.equal(diagnosticSnapshot(args).find((item) => item.id === 'face').rule, 'muted');
+  args.session.muted = false;
+  args.session.faceState = { status: 'missing', remind: false };
+  observe(args.session.diagnostics, { kind: 'face', status: 'missing', at: 10000 }, 10);
+  args.session.policy.update({ settings, face: null, now: 12 });
+  const missing = diagnosticSnapshot(args).find((item) => item.id === 'face');
+  assert.equal(missing.detection, 'missing');
+  assert.equal(missing.rule, 'unavailable');
+  assert.equal(missing.displayed, false);
 });
 
-test('lean-only overlay can be suppressed by pause without a scheduler candidate', () => {
+test('lean-only advice has a policy decision and follows the same pause rules', () => {
   const args = input();
   args.session.poseState.lean = 15;
+  const policyInput = { settings, pose: args.session.poseState };
+  args.session.policy.update({ ...policyInput, now: 8 });
+  args.session.policy.update({ ...policyInput, now: 10 });
+  const visible = diagnosticSnapshot({ ...args, overlays: { body: true } }).find(
+    (item) => item.id === 'pose',
+  );
+  assert.equal(visible.rule, 'displayed');
+  assert.equal(visible.candidates[0].id, 'lean');
+  assert.equal(visible.candidates[0].status, 'displayed');
+  args.session.policy.update({ ...policyInput, now: 11, enabled: false });
   args.session.muted = true;
   const row = diagnosticSnapshot(args).find((item) => item.id === 'pose');
   assert.equal(row.measurements.overlayCondition, true);
-  assert.deepEqual(row.candidates, []);
+  assert.equal(row.candidates[0].id, 'lean');
+  assert.equal(row.candidates[0].status, 'muted');
   assert.equal(row.rule, 'muted');
-  assert.match(row.reason, /叠加条件成立/);
 });
 
 test('no acoustic or caption data is explained as insufficient, never as success', () => {

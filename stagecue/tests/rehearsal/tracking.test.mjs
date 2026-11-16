@@ -1,19 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PaceTracker, PoseTracker, poseFeatures } from '../../rehearsal/tracking.mjs';
-import { CuePolicy } from '../../rehearsal/cues.mjs';
-
-const defaults = {
-  pace: true,
-  posture: true,
-  timer: true,
-  duration: 5,
-  minRate: 110,
-  maxRate: 160,
-  cooldown: 20,
-  unit: '词/分',
-};
-const speech = { rate: 200, reliable: true, duration: 30 };
 const feature = (x) => ({ x, y: 0.3, width: 0.4, lean: 0, quality: 0.9, upperOnly: false });
 
 test('rate starts at microphone start; duplicate overlapping recognition cannot inflate counts', () => {
@@ -86,31 +73,4 @@ test('calibration cannot silently span a long tracking gap', () => {
   for (let i = 0; i < 15; i++) t.update(feature(0.5), i / 10);
   t.update(null, 8);
   assert.equal(t.update(feature(0.5), 9).calibrated, false);
-});
-
-test('cue waits for persistence and pause, then observes global cooldown', () => {
-  const p = new CuePolicy(),
-    input = { pace: speech, pose: null, settings: defaults, voiceActive: true };
-  assert.equal(p.choose({ ...input, now: 0 }), null);
-  assert.equal(p.choose({ ...input, now: 3 }), null);
-  assert.equal(p.choose({ ...input, now: 4, voiceActive: false }).id, 'fast');
-  assert.equal(p.choose({ ...input, now: 9, voiceActive: false }), null);
-});
-
-test('snooze, mute, disabled goals and expired candidate suppress cues', () => {
-  const p = new CuePolicy(),
-    input = { pace: speech, settings: defaults, voiceActive: false };
-  p.choose({ ...input, now: 0 });
-  p.snooze(1, 30);
-  assert.equal(p.choose({ ...input, now: 10 }), null);
-  assert.equal(p.choose({ ...input, now: 40, enabled: false }), null);
-  assert.equal(p.choose({ ...input, now: 41, pace: { ...speech, reliable: false } }), null);
-  assert.equal(p.choose({ ...input, now: 42 }), null);
-  assert.equal(p.choose({ ...input, now: 45, settings: { ...defaults, pace: false } }), null);
-});
-
-test('time reminder occurs once and has priority', () => {
-  const p = new CuePolicy();
-  assert.equal(p.choose({ now: 271, settings: defaults }).id, 'time');
-  assert.equal(p.choose({ now: 310, settings: defaults }), null);
 });

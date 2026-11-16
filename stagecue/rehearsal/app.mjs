@@ -210,7 +210,15 @@ const browserSpeech = new BrowserSpeech({
     status('audio', s, t);
   },
 });
-const view = createRehearsalView({ session, now, settings, camera, audio, recordSettings });
+const view = createRehearsalView({
+  session,
+  now,
+  settings,
+  camera,
+  audio,
+  recordSettings,
+  onSettingsChange: render,
+});
 const { drawPose, drawOverlays } = view;
 const renderDetection = createDetectionView(
   $('detectionRows'),
@@ -272,13 +280,15 @@ function voiceFeedback(p, t, s) {
   const a = session.voiceWindows.at(-1),
     fresh = a && t - a.end <= 15,
     extra = [];
-  $('paceAdvice').textContent = !p.reliable
-    ? '等待有效片段'
-    : p.rate > s.maxRate
-      ? 'Slow down · 稍慢一点'
-      : p.rate < s.minRate
-        ? 'Speed up · 稍快一点'
-        : '节奏在目标内';
+  $('paceAdvice').textContent = !s.pace
+    ? '本轮关闭'
+    : !p.reliable
+      ? '等待有效片段'
+      : p.rate > s.maxRate
+        ? '当前偏快'
+        : p.rate < s.minRate
+          ? '当前偏慢'
+          : '节奏在目标内';
   $('paceEvidence').textContent = p.reliable
     ? `约 ${p.rate} ${s.unit}；目标 ${s.minRate}–${s.maxRate}。`
     : '已确认字幕分段更新，数据不足时不判断。';
@@ -293,7 +303,7 @@ function voiceFeedback(p, t, s) {
     : !fresh || a.rangeSemitones === null
       ? '等待音高信号'
       : flat
-        ? '试着强调关键词'
+        ? '音高变化较少'
         : '正在观察语调变化';
   $('toneEvidence').textContent =
     fresh && a.rangeSemitones !== null
@@ -308,7 +318,7 @@ function voiceFeedback(p, t, s) {
   $('flowEvidence').textContent = recent.length
     ? '查看下方红字；点击可标记有意表达。'
     : '基于已识别文字，未识别出的半截音节可能漏检。';
-  if (s.voice && flat)
+  if (audio.active && s.voice && flat)
     extra.push({
       id: 'flat',
       type: 'voice',
@@ -316,7 +326,7 @@ function voiceFeedback(p, t, s) {
       title: '试着给关键词一点重音',
       evidence: '连续两个片段音高变化较少；若是有意平稳表达，可以忽略。',
     });
-  if (s.voice && recent.length)
+  if (audio.active && s.voice && recent.length)
     extra.push({
       id: 'fluency',
       type: 'voice',
@@ -324,7 +334,7 @@ function voiceFeedback(p, t, s) {
       title: '下一句，给自己一个短停顿',
       evidence: '字幕出现疑似重复或自我纠正。先讲完，再核对红字。',
     });
-  if (s.head && session.headState?.tilted && t - session.poseAt < 1)
+  if (camera.active && s.head && session.headState?.tilted && t - session.poseAt < 1)
     extra.push({
       id: 'head',
       type: 'head',
@@ -451,7 +461,6 @@ function finishReview() {
 }
 
 function addCue(cue) {
-  session.currentCue = cue;
   session.cues.push(cue);
   view.appendCue(cue);
 }
@@ -461,25 +470,30 @@ function render() {
     p = session.pace.snapshot(session.phase === 'finishing' ? session.endTime : t),
     live = ['starting', 'active'].includes(session.phase);
   const extraCandidates = voiceFeedback(p, t, s);
-  const needsFace = s.smile || s.showDetection;
+  const needsFace = s.smile || s.showDetection || s.pace;
   if (session.phase === 'active' && camera.active && needsFace && !session.faceFailed) face.start();
   else if ((!camera.active || !needsFace) && (face.model || face.loading)) face.stop();
   view.renderFaceStatus(s);
-  drawPose(session.lastPoints);
-  drawOverlays();
   const validPose = camera.active && t - session.poseAt < 1 ? session.poseState : null;
+  const validFace =
+    camera.active &&
+    session.faceState.status === 'active' &&
+    performance.now() - session.faceState.at < 1000
+      ? session.faceState
+      : null;
   view.renderMetrics(t, s, p, validPose);
   if (session.phase === 'active') {
-    const cue = session.policy.choose({
+    const events = session.policy.update({
       now: t,
       pace: audio.active ? p : null,
       pose: validPose,
+      face: validFace,
       voiceActive: session.voiceActive,
       settings: s,
       enabled: !session.muted,
       extraCandidates,
     });
-    if (cue) addCue(cue);
+    for (const cue of events) addCue(cue);
     if (t - session.lastMetricAt >= 1) {
       session.metricHistory.push({
         time: Math.round(t * 10) / 10,
@@ -491,7 +505,15 @@ function render() {
       });
       session.lastMetricAt = t;
     }
+  } else {
+    session.policy.active = [];
+    session.policy.decisions = [];
   }
+  session.currentCue = session.policy.active[0] || null;
+  const paceCue = session.policy.active.find((cue) => cue.type === 'pace');
+  if (paceCue) $('paceAdvice').textContent = paceCue.title;
+  drawPose(session.lastPoints);
+  drawOverlays();
   view.renderCueCard(t, live);
   const rows = diagnosticSnapshot({
     session,
@@ -503,8 +525,10 @@ function render() {
     audioActive: audio.active,
     overlays: {
       head: !$('headCue').hidden,
-      body: !$('idealPose').hidden,
+      body: !$('idealPose').hasAttribute('hidden'),
       smile: !$('smileCue').hidden,
+      pace: !$('paceCue').hidden,
+      voice: !$('voiceCue').hidden,
       card: $('cueCard').classList.contains('has-cue') ? session.currentCue?.id : null,
     },
   });
@@ -627,7 +651,11 @@ for (const id of [
   'duration',
 ])
   $(id).addEventListener('input', () => {
-    if (id === 'goalSmile') session.faceFailed = false;
+    if (id === 'goalPace' || id === 'goalSmile') session.faceFailed = false;
+    if (id === 'goalSmile') {
+      face.neutralSince = null;
+      session.faceState.remind = false;
+    }
     $('cooldownLabel').textContent = `${$('cooldown').value} 秒`;
     recordSettings();
     render();

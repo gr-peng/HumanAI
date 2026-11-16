@@ -132,14 +132,14 @@ export function diagnosticSnapshot({
           ? 'calibrating'
           : 'tracked';
   const faceDetection =
-    !settings.smile && !settings.showDetection && !inputs.face
+    !settings.smile && !settings.showDetection && !settings.pace && !inputs.face
       ? 'off'
       : inputState(inputs.face, cameraActive, null, true);
   const current = session.currentCue;
   const cardVisible =
     session.phase === 'active' &&
     current &&
-    now - current.time < 8 &&
+    session.policy.active.some((cue) => cue.id === current.id) &&
     !session.muted &&
     now >= session.policy.snoozedUntil;
   const cardId = Object.hasOwn(overlays, 'card') ? overlays.card : cardVisible ? current.id : null;
@@ -223,7 +223,7 @@ export function diagnosticSnapshot({
         requiredSpanSeconds: 4,
         overlayCondition: !!(pose?.calibrated && (pose.sway || pose.lean > 12)),
       },
-      ['sway'],
+      ['sway', 'lean'],
       '现有晃动规则需要轨迹至少 4 秒、幅度大于 42% 肩宽且至少两次转向',
       overlays.body,
     ),
@@ -257,36 +257,13 @@ export function diagnosticSnapshot({
         smile: face?.smile ?? null,
         remind: !!face?.remind,
         smileLimit: 0.18,
-        requiredNeutralMs: 8000,
+        requiredNeutralMs: 2000,
       },
-      [],
-      '微笑系数低于 0.18 且持续超过 8 秒才产生候选；不判断情绪',
+      ['smile'],
+      '微笑系数低于 0.18 且连续约 2 秒才产生候选；不判断情绪',
       overlays.smile,
     ),
   ];
-  const bodyRow = rows[0];
-  if (bodyRow.rule === 'unmet' && bodyRow.measurements.overlayCondition) {
-    // Lean uses the existing overlay directly; it is not a CuePolicy candidate.
-    const bodyReason = session.muted
-      ? ['muted', '身体叠加条件成立，但用户已暂停提醒']
-      : now < session.policy.snoozedUntil
-        ? ['snoozed', '身体叠加条件成立，但用户已延后提醒']
-        : ['suppressed', '身体叠加条件成立，但当前画面未显示'];
-    bodyRow.rule = bodyReason[0];
-    bodyRow.ruleLabel = ruleLabels[bodyRow.rule];
-    bodyRow.reason = bodyReason[1];
-  }
-  const faceRow = rows[2];
-  if (faceRow.rule === 'unmet' && face?.remind) {
-    const visualReason = session.muted
-      ? ['muted', '用户已暂停提醒']
-      : now < session.policy.snoozedUntil
-        ? ['snoozed', '用户已延后提醒']
-        : ['suppressed', '当前微笑叠加仍依赖新鲜身体结果和可用头部位置'];
-    faceRow.rule = visualReason[0];
-    faceRow.ruleLabel = ruleLabels[faceRow.rule];
-    faceRow.reason = visualReason[1];
-  }
   const paceDetection =
     soundState !== 'tracked'
       ? soundState
@@ -318,8 +295,9 @@ export function diagnosticSnapshot({
       !pace?.reliable
         ? '至少需要 8 秒有效片段、85% 覆盖率及 3 个计数单位；结果延迟不能超过 15 秒'
         : pace.rate < settings.minRate && !session.voiceActive
-          ? '当前慢速规则只在正在说话时产生候选，停顿后候选会消失'
+          ? '短暂停顿最多保留已在讲话时建立的判断 3 秒；静音不建立新候选'
           : '当前数值未形成语速候选',
+      overlays.pace,
     ),
   );
   const voice = session.voiceWindows.at(-1);
@@ -354,6 +332,7 @@ export function diagnosticSnapshot({
       },
       ['flat', 'fluency'],
       '语调候选需要连续两个有效片段音高变化少于 2 半音；流畅度候选依赖已识别文字',
+      overlays.voice,
     ),
   );
   let asrDetection = inputState(inputs.asr, audioActive, session.deviceStates.audio);

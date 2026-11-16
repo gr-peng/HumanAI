@@ -1,12 +1,27 @@
 import { clamp } from '../shared/math.mjs';
 import { drawDetections } from './detection-view.mjs';
+import { faceBounds, smoothFaceBounds, projectFaceBounds, placeFaceCues } from './cue-position.mjs';
 export const $ = (id) => document.getElementById(id);
 export const format = (t) =>
   `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
 // Rehearsal-only presentation. It reads the current session and device state;
 // acquisition, cancellation, cue scheduling and session transitions remain in app.mjs.
-export function createRehearsalView({ session, now, settings, camera, audio, recordSettings }) {
+export function createRehearsalView({
+  session,
+  now,
+  settings,
+  camera,
+  audio,
+  recordSettings,
+  onSettingsChange = () => {},
+}) {
+  let smoothedFace = null,
+    faceAt = null,
+    cueSide = null;
+
+  const activeCues = () => (visualEnabled() ? session.policy.active || [] : []);
+
   function drawPose(points) {
     const s = settings(),
       debug = s.showDetection && camera.active;
@@ -15,8 +30,7 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
       (debug
         ? performance.now() - session.diagnostics.inputs.pose?.at < 1000
         : now() - session.poseAt < 1);
-    const showBody =
-      poseFresh && (debug || (visualEnabled() && s.posture && session.poseState?.sway));
+    const showBody = poseFresh && (debug || activeCues().some((cue) => cue.type === 'posture'));
     const faceFresh =
       debug &&
       session.faceState.status === 'active' &&
@@ -30,36 +44,39 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
   }
 
   function visualEnabled() {
-    return (
-      session.phase === 'active' &&
-      !session.muted &&
-      now() >= session.policy.snoozedUntil &&
-      camera.active &&
-      now() - session.poseAt < 1
-    );
+    return session.phase === 'active' && !session.muted && now() >= session.policy.snoozedUntil;
   }
 
   function drawOverlays() {
-    const s = settings(),
-      visible = visualEnabled(),
-      headNeeded = visible && s.head && session.headState?.tilted;
-    const bodyNeeded =
-      visible &&
-      s.posture &&
-      session.poseState?.calibrated &&
-      (session.poseState.sway || session.poseState.lean > 12);
-    const smileNeeded =
-      visible &&
-      s.smile &&
-      session.faceState.status === 'active' &&
-      performance.now() - session.faceState.at < 1000 &&
-      session.faceState.remind &&
-      session.headState;
-    $('headCue').hidden = !headNeeded;
-    $('idealPose').hidden = !bodyNeeded;
-    $('smileCue').hidden = !smileNeeded;
-    if (!session.lastPoints) return;
-    const rect = $('skeleton').getBoundingClientRect(),
+    const cues = activeCues(),
+      pace = cues.find((cue) => cue.type === 'pace'),
+      freshFace =
+        camera.active &&
+        session.phase === 'active' &&
+        session.faceState.status === 'active' &&
+        performance.now() - session.faceState.at < 1000,
+      currentFace = freshFace ? faceBounds(session.faceState.points) : null;
+    if (!currentFace) {
+      smoothedFace = null;
+      faceAt = null;
+      cueSide = null;
+    } else if (faceAt !== session.faceState.at) {
+      smoothedFace = smoothFaceBounds(smoothedFace, currentFace);
+      faceAt = session.faceState.at;
+    }
+    $('paceCue').hidden = !pace;
+    if (pace) $('paceCue').textContent = pace.id === 'fast' ? 'Slow down ↓' : 'Speed up ↑';
+    $('smileCue').hidden = !currentFace || !cues.some((cue) => cue.type === 'smile');
+    $('faceCues').hidden = !pace && $('smileCue').hidden;
+    $('headCue').hidden = !session.headState || !cues.some((cue) => cue.type === 'head');
+    // SVG does not reflect .hidden like an HTMLElement; update the attribute.
+    $('idealPose').toggleAttribute(
+      'hidden',
+      !session.lastPoints || !cues.some((cue) => cue.type === 'posture'),
+    );
+
+    const stage = $('skeleton').closest('.stage'),
+      rect = stage.getBoundingClientRect(),
       video = $('cameraVideo'),
       ratio = Math.min(
         rect.width / (video.videoWidth || 640),
@@ -68,21 +85,77 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
     const w = (video.videoWidth || 640) * ratio,
       h = (video.videoHeight || 480) * ratio,
       ox = (rect.width - w) / 2,
-      oy = (rect.height - h) / 2;
-    const place = (id, x, y) => {
-      const el = $(id);
-      el.style.left = `${Math.max(95, Math.min(rect.width - 95, ox + (1 - x) * w))}px`;
-      el.style.top = `${Math.max(80, Math.min(rect.height - 65, oy + y * h))}px`;
+      oy = (rect.height - h) / 2,
+      top = stage.querySelector('.stage-top').getBoundingClientRect().bottom - rect.top + 12,
+      bottom = Math.min(
+        stage.querySelector('.stage-bottom').getBoundingClientRect().top - rect.top - 12,
+        $('liveCaption').hidden
+          ? rect.height
+          : $('liveCaption').getBoundingClientRect().top - rect.top - 12,
+      ),
+      bounds = { x: 12, y: top, width: rect.width - 24, height: Math.max(0, bottom - top) },
+      face = projectFaceBounds(
+        smoothedFace,
+        video.videoWidth,
+        video.videoHeight,
+        rect.width,
+        rect.height,
+      ),
+      // Smooth the anchor, but avoid the face's latest observed position too.
+      observedFace = projectFaceBounds(
+        currentFace,
+        video.videoWidth,
+        video.videoHeight,
+        rect.width,
+        rect.height,
+      ),
+      obstacles = observedFace ? [observedFace] : [];
+    const place = (el, x, y) => {
+      const width = el.getBoundingClientRect().width,
+        height = el.getBoundingClientRect().height;
+      x = clamp(x, bounds.x, Math.max(bounds.x, bounds.x + bounds.width - width));
+      y = clamp(y, bounds.y, Math.max(bounds.y, bounds.y + bounds.height - height));
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      return { x, y, width, height };
     };
-    if (session.headState) {
-      place('headCue', session.headState.x, session.headState.y - 0.08);
-      place('smileCue', session.headState.x, session.headState.y + 0.15);
+    if (!$('headCue').hidden && session.headState) {
+      const el = $('headCue'),
+        size = el.getBoundingClientRect();
+      obstacles.push(
+        place(
+          el,
+          ox + (1 - session.headState.x) * w - size.width / 2,
+          (face ? face.y : oy + session.headState.y * h) - size.height - 12,
+        ),
+      );
     }
-    const shoulders = [session.lastPoints[11], session.lastPoints[12]];
-    if (shoulders.every(Boolean)) {
+    const shoulders = [session.lastPoints?.[11], session.lastPoints?.[12]];
+    if (!$('idealPose').hasAttribute('hidden') && shoulders.every(Boolean)) {
       const x = (shoulders[0].x + shoulders[1].x) / 2,
         y = (shoulders[0].y + shoulders[1].y) / 2;
-      place('idealPose', x, y - 0.14);
+      const el = $('idealPose'),
+        bodyTop = Math.max(face ? face.y + face.height + 8 : bounds.y, oy + y * h - 45),
+        bodyHeight = Math.min(170, bounds.height, Math.max(60, bottom - bodyTop));
+      el.style.height = `${bodyHeight}px`;
+      el.style.width = `${(bodyHeight * 110) / 170}px`;
+      obstacles.push(place(el, ox + (1 - x) * w - el.getBoundingClientRect().width / 2, bodyTop));
+    }
+    if (!$('faceCues').hidden) {
+      const el = $('faceCues'),
+        size = el.getBoundingClientRect(),
+        position = placeFaceCues({
+          face,
+          bounds,
+          width: size.width,
+          height: size.height,
+          previousSide: cueSide,
+          obstacles,
+        });
+      el.style.left = `${position.x}px`;
+      el.style.top = `${position.y}px`;
+      el.dataset.placement = position.side;
+      cueSide = position.side;
     }
   }
 
@@ -198,9 +271,11 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
         timer: 'goalTime',
         voice: 'goalVoice',
         head: 'goalHead',
+        smile: 'goalSmile',
       }[cue.type];
       $(id).checked = false;
       recordSettings();
+      onSettingsChange();
       disable.textContent = '已关闭此类提醒';
       disable.disabled = true;
     });
@@ -212,18 +287,20 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
 
   function renderFaceStatus(s) {
     $('faceStatus').textContent =
-      !s.smile && !s.showDetection
+      !s.smile && !s.showDetection && !s.pace
         ? '未开启 · 眼神功能暂缓'
         : session.faceState.status === 'loading'
           ? '加载本地表情模型…'
           : session.faceState.status === 'error'
             ? '表情模型不可用，可关闭后重试'
             : session.faceState.status === 'missing'
-              ? '脸部不清晰，暂停微笑提醒'
+              ? '脸部不清晰 · 语速提示使用固定位置'
               : session.faceState.status === 'active'
                 ? s.smile
                   ? '本地观察嘴角 · 不判断情绪'
-                  : '仅显示检测结果 · 微笑建议未开启'
+                  : s.showDetection
+                    ? '显示检测结果 · 微笑建议未开启'
+                    : '仅用于语速提示定位 · 微笑建议未开启'
                 : '开始练习后启用';
   }
 
@@ -260,6 +337,10 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
     $('cameraEmpty').hidden = camera.active;
     $('recalibrate').disabled = !camera.active;
     if (!camera.active) {
+      if (session.phase === 'active' && audio.active) {
+        $('emptyTitle').textContent = '仅音频练习';
+        $('emptyText').textContent = '摄像头未连接；有效的语速建议会显示在此区域。';
+      }
       $('poseValue').textContent = '未检测';
       $('poseDetail').textContent =
         session.phase === 'finished' ? '设备已关闭' : '开始后自然站立或坐好 3 秒';
@@ -300,7 +381,17 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
   function renderCueCard(t, live) {
     const snoozed = t < session.policy.snoozedUntil;
     const fresh =
-      session.currentCue && t - session.currentCue.time < 8 && !session.muted && !snoozed && live;
+      live &&
+      !session.muted &&
+      !snoozed &&
+      session.currentCue &&
+      (session.policy.active || []).some((cue) => cue.id === session.currentCue.id);
+    const voice = live && activeCues().find((cue) => cue.type === 'voice');
+    $('voiceCue').hidden = !voice || (fresh && session.currentCue.id === voice.id);
+    if (!$('voiceCue').hidden) {
+      $('voiceCueTitle').textContent = voice.title;
+      $('voiceCueEvidence').textContent = voice.evidence;
+    }
     $('cueCard').classList.toggle('has-cue', !!fresh);
     const title = session.muted
       ? '安静练习，提醒已暂停。'
@@ -319,6 +410,7 @@ export function createRehearsalView({ session, now, settings, camera, audio, rec
           timer: '时间提醒',
           voice: '语调与流畅度',
           head: '头部姿态',
+          smile: '亲和表达',
         }[session.currentCue.type]
       : '你的轻声教练';
     $('cueEvidence').textContent = fresh

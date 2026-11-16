@@ -142,6 +142,64 @@ test('face observations retain raw points and existing smile rule; missing/error
   assert.equal(input.inputFrame, undefined);
 });
 
+test('smile requires two seconds of continuous face observations and resets after recovery, loss and gaps', (t) => {
+  animationFrames(t);
+  let clock = 0,
+    smile = 0.1,
+    missing = false;
+  t.mock.method(performance, 'now', () => clock);
+  const states = [],
+    input = new FaceInput(video(), (state) => states.push(state));
+  input.inputFrame = inputCanvas(input.video);
+  input.last = -Infinity;
+  input.lastVideo = -1;
+  input.neutralSince = null;
+  input.model = {
+    detectForVideo: () => ({
+      faceLandmarks: missing ? [] : [[{ x: 0.4, y: 0.3 }]],
+      faceBlendshapes: [
+        {
+          categories: [
+            { categoryName: 'mouthSmileLeft', score: smile },
+            { categoryName: 'mouthSmileRight', score: smile },
+          ],
+        },
+      ],
+    }),
+    close() {},
+  };
+  const frame = (at) => {
+    clock = at;
+    input.video.currentTime = at / 1000;
+    input.loop();
+    return states.at(-1);
+  };
+  for (let at = 0; at <= 1800; at += 300) assert.equal(frame(at).remind, false);
+  assert.equal(frame(2100).remind, true);
+  smile = 0.7;
+  assert.equal(frame(2400).remind, false, 'recovery withdraws the suggestion immediately');
+  smile = 0.1;
+  frame(2700);
+  missing = true;
+  assert.equal(
+    frame(3000).status,
+    'missing',
+    'blendshapes without face landmarks are insufficient',
+  );
+  assert.equal(input.neutralSince, null);
+  missing = false;
+  for (let at = 3300; at <= 5100; at += 300) assert.equal(frame(at).remind, false);
+  assert.equal(frame(5400).remind, true);
+  assert.equal(
+    frame(7000).remind,
+    false,
+    'a stale observation gap must restart the two-second timer',
+  );
+  for (let at = 7300; at <= 8800; at += 300) assert.equal(frame(at).remind, false);
+  assert.equal(frame(9100).remind, true);
+  input.stop();
+});
+
 function audioInput(observations) {
   return new AudioInput({
     onLevel: () => {},

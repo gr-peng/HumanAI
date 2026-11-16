@@ -62,6 +62,21 @@
   margin-left: 0;
 }
 
+.additional-cue {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.additional-cue strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.additional-cue p {
+  margin: 6px 0 0;
+}
+
 .speech-mark {
   border: 0;
   border-bottom: 2px dotted #bd564d;
@@ -101,7 +116,6 @@
 
 .body-cue {
   position: absolute;
-  transform: translate(-50%, -100%);
   border: 1px solid #e5edc97a;
   border-radius: 24px;
   background: #142d24dd;
@@ -110,6 +124,31 @@
   font-size: 12px;
   white-space: nowrap;
   box-shadow: 0 3px 20px #0002;
+}
+
+.face-cues {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+
+.face-cues[hidden],
+.face-cues > [hidden] {
+  display: none;
+}
+
+.face-cues .body-cue {
+  position: static;
+  max-width: 100%;
+}
+
+.face-cues .pace-cue {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
 }
 
 .body-cue b {
@@ -122,7 +161,6 @@
   position: absolute;
   width: 110px;
   height: 170px;
-  transform: translate(-50%, 0);
   color: #e9ef96;
   filter: drop-shadow(0 1px 4px #172a1c);
   opacity: 0.9;
