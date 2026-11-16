@@ -18,6 +18,19 @@ function video() {
   return { readyState: 2, currentTime: 1, videoWidth: 640, videoHeight: 480, srcObject: {} };
 }
 
+function inputCanvas(video) {
+  return {
+    width: 300,
+    height: 150,
+    getContext: () => ({
+      drawImage: (source, ...rect) => {
+        assert.equal(source, video);
+        assert.deepEqual(rect, [0, 0, video.videoWidth, video.videoHeight]);
+      },
+    }),
+  };
+}
+
 test('pose observations expose measured landmarks without requiring a posture cue, and clear on loss/stop', (t) => {
   animationFrames(t);
   const observations = [],
@@ -35,9 +48,18 @@ test('pose observations expose measured landmarks without requiring a posture cu
     onObservation: (o) => observations.push(o),
   });
   input.active = true;
+  input.inputFrame = inputCanvas(input.video);
   input.last = -Infinity;
   input.lastVideo = -1;
-  input.model = { detectForVideo: () => ({ landmarks: [points] }), close() {} };
+  input.model = {
+    detectForVideo: (source) => {
+      assert.equal(source, input.inputFrame);
+      assert.equal(source.width, 640);
+      assert.equal(source.height, 480);
+      return { landmarks: [points] };
+    },
+    close() {},
+  };
   input.poseConnections = connections;
   input.loop();
   assert.equal(observations.at(-1).status, 'active');
@@ -58,6 +80,7 @@ test('pose observations expose measured landmarks without requiring a posture cu
   assert.equal(observations.at(-1).status, 'off');
   assert.equal(observations.at(-1).points, null);
   assert.deepEqual(observations.at(-1).poseConnections, []);
+  assert.equal(input.inputFrame, undefined);
 });
 
 test('face observations retain raw points and existing smile rule; missing/error states remove stale points', (t) => {
@@ -74,6 +97,7 @@ test('face observations retain raw points and existing smile rule; missing/error
   });
   input.last = -Infinity;
   input.lastVideo = -1;
+  input.inputFrame = inputCanvas(input.video);
   input.neutralSince = null;
   input.faceConnections = connections;
   input.model = {
@@ -115,6 +139,7 @@ test('face observations retain raw points and existing smile rule; missing/error
   assert.equal(observations.at(-1).status, 'error');
   assert.equal(observations.at(-1).points, null);
   assert.equal(input.model, null);
+  assert.equal(input.inputFrame, undefined);
 });
 
 function audioInput(observations) {

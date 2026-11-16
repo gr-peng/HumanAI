@@ -4,6 +4,11 @@ import path from 'node:path';
 // Real page, sensors, diagnostics and drawing; only model outputs are scripted.
 // Camera uses Chromium's synthetic stream. No personal media is opened or saved.
 const models = `
+  function checkFrame(source) {
+    const video = document.querySelector('#cameraVideo');
+    if (!(source instanceof HTMLCanvasElement) || source.width !== video.videoWidth || source.height !== video.videoHeight)
+      throw new Error('vision input must be a native-size pixel snapshot, not the camera video texture');
+  }
   const points = Array.from({length: 33}, () => ({x: 0.5, y: 0.5, visibility: 0.99}));
   for (const [i,x,y] of [[2,.34,.25],[5,.42,.25],[11,.2,.45],[12,.55,.45],
     [13,.16,.6],[14,.6,.6],[15,.12,.72],[16,.65,.72],[23,.28,.7],[24,.48,.7],
@@ -17,7 +22,8 @@ const models = `
       {start:11,end:23},{start:12,end:24},{start:23,end:24},{start:23,end:25},{start:24,end:26},
       {start:25,end:27},{start:26,end:28},{start:27,end:29},{start:28,end:30},
       {start:29,end:31},{start:30,end:32},{start:27,end:31},{start:28,end:32}];
-    detectForVideo() {
+    detectForVideo(source) {
+      checkFrame(source);
       if (window.__diagnosticStub.poseError) throw new Error('scripted pose inference failure');
       return {landmarks: window.__diagnosticStub.poseMissing ? [] : [points]};
     }
@@ -30,7 +36,8 @@ const models = `
       {start:3,end:0},{start:4,end:5},{start:6,end:7},{start:8,end:9}];
     static FACE_LANDMARKS_LEFT_IRIS=[{start:4,end:5}];
     static FACE_LANDMARKS_RIGHT_IRIS=[{start:6,end:7}];
-    detectForVideo() {
+    detectForVideo(source) {
+      checkFrame(source);
       if (window.__diagnosticStub.faceError) throw new Error('scripted face failure');
       if (window.__diagnosticStub.faceMissing) return {faceLandmarks:[],faceBlendshapes:[]};
       return {faceLandmarks:[[[.29,.15],[.47,.15],[.47,.36],[.29,.36],[.32,.24],[.35,.24],

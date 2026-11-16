@@ -1,7 +1,8 @@
 import { createFaceModel } from '../shared/runtime/models.mjs';
+import { captureVideoFrame } from './video-frame.mjs';
 
 // Optional on-device expression cues; coefficients describe visible mouth movement,
-// not happiness, personality or confidence. No images are retained.
+// not happiness, personality or confidence. No images are saved.
 export class FaceInput {
   constructor(video, onState, { onObservation = () => {} } = {}) {
     this.video = video;
@@ -89,7 +90,8 @@ export class FaceInput {
       this.last = t;
       this.lastVideo = this.video.currentTime;
       try {
-        const result = this.model.detectForVideo(this.video, t),
+        this.inputFrame = captureVideoFrame(this.video, this.inputFrame);
+        const result = this.model.detectForVideo(this.inputFrame, t),
           categories = result.faceBlendshapes[0]?.categories,
           inferenceMs = performance.now() - t,
           points = result.faceLandmarks?.[0] || null;
@@ -125,6 +127,7 @@ export class FaceInput {
     this.model?.close();
     this.model = null;
     this.loading = false;
+    this.inputFrame = undefined;
     this.neutralSince = null;
     this.publish({ status: 'off' });
   }

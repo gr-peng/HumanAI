@@ -1,6 +1,7 @@
 import { resample } from '../shared/audio.mjs';
 import { assets } from '../shared/runtime/assets.mjs';
 import { createPoseModel } from '../shared/runtime/models.mjs';
+import { captureVideoFrame } from './video-frame.mjs';
 import { voiceStats } from './coaching.mjs';
 const abort = () => new DOMException('已取消', 'AbortError');
 export function deviceError(error, label) {
@@ -109,7 +110,8 @@ export class PoseInput {
       this.last = timestamp;
       this.lastVideo = this.video.currentTime;
       try {
-        const result = this.model.detectForVideo(this.video, timestamp);
+        this.inputFrame = captureVideoFrame(this.video, this.inputFrame);
+        const result = this.model.detectForVideo(this.inputFrame, timestamp);
         const points = result.landmarks[0] || null;
         this.observe(points ? 'active' : 'missing', {
           at: timestamp,
@@ -146,6 +148,7 @@ export class PoseInput {
     this.video.srcObject = null;
     this.model?.close();
     this.model = null;
+    this.inputFrame = undefined;
     this.onFrame(null, this.now(), 4 / 3);
     this.observe('off');
   }
