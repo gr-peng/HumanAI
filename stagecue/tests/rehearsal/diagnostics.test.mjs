@@ -21,6 +21,8 @@ const settings = {
   maxRate: 160,
   unit: '词/分',
 };
+const onsetsAt = (end) =>
+  Array.from({ length: 17 }, (_, index) => ({ start: end - 4 + index / 4, units: 1 }));
 const fast = {
   rate: 200,
   reliable: true,
@@ -45,12 +47,19 @@ const fast = {
     duration: 4,
     windowStart: 4,
     end: 8,
+    onsets: onsetsAt(8),
     age: 0.2,
   },
 };
 const freshFast = (end) => ({
   ...fast,
-  fast: { ...fast.fast, end, windowStart: end - 4, wordCount: 16 + Math.floor(end * 4) },
+  fast: {
+    ...fast.fast,
+    end,
+    onsets: onsetsAt(end),
+    windowStart: end - 4,
+    wordCount: 16 + Math.floor(end * 4),
+  },
 });
 function input() {
   const session = {
@@ -156,6 +165,13 @@ test('diagnostics report simultaneous pace and body overlays and the common paus
     assert.equal(row.rule, 'displayed');
     assert.equal(row.candidates[0].status, 'displayed');
   }
+  assert.deepEqual(rows.find((row) => row.id === 'pace').candidates[0].confirmation, {
+    start: 8,
+    end: 10,
+    duration: 2,
+    units: 8,
+    rate: 240,
+  });
   args.session.policy.update({ ...policyInput, now: 11, enabled: false });
   args.session.muted = true;
   for (const id of ['pose', 'pace']) {

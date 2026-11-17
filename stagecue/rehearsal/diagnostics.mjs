@@ -194,13 +194,16 @@ export function diagnosticSnapshot({
       resultAgeMs: detection === 'off' ? null : age(input),
       inferenceMs: detection === 'off' ? null : (input?.inferenceMs ?? null),
       measurements: detection === 'off' ? {} : scalarValues(measurements),
-      candidates: decisions.map(({ id, status, reason, ageSeconds, evidenceState }) => ({
-        id,
-        status,
-        reason,
-        ageSeconds,
-        ...(evidenceState ? { evidenceState } : {}),
-      })),
+      candidates: decisions.map(
+        ({ id, status, reason, ageSeconds, evidenceState, confirmation }) => ({
+          id,
+          status,
+          reason,
+          ageSeconds,
+          ...(evidenceState ? { evidenceState } : {}),
+          ...(confirmation ? { confirmation } : {}),
+        }),
+      ),
     };
   };
   const rows = [
@@ -282,7 +285,7 @@ export function diagnosticSnapshot({
     pace?.fast?.evidenceState === 'waiting-new-words'
       ? '等待下一批稳定词，保留已有偏快状态，不新建或首次显示'
       : pace?.fast?.canCue
-        ? '近期2–4秒稳定词及末尾节奏，首次显示须新增稳定词与音频跨度'
+        ? '近期2–4秒稳定词及末尾节奏，首次显示须新增稳定词区间继续偏快'
         : paceExplanation(pace?.fast);
   rows.push(
     row(
@@ -325,7 +328,7 @@ export function diagnosticSnapshot({
         voiceActive: session.voiceActive,
       },
       ['fast', 'slow'],
-      `偏快：${fastRule}；偏慢：${pace?.canCue ? '已确认8秒含停顿语速，持续2秒确认' : paceExplanation(pace)}。两类首次显示均要求当前RMS发声；音频证据年龄、距新增词到达时间与处理积压分别记录。`,
+      `偏快：${fastRule}；偏慢：${pace?.canCue ? '已确认8秒含停顿语速，至少2秒新增稳定词区间继续偏慢；近期恢复则撤下' : paceExplanation(pace)}。两类首次显示均要求当前RMS发声；音频证据年龄、距新增词到达时间与处理积压分别记录。`,
       overlays.pace,
     ),
   );

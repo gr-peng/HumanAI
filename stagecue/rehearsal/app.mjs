@@ -639,7 +639,10 @@ function render() {
   );
   const paceEnded = session.policy.decisions.find(
     (decision) =>
-      decision.type === 'pace' && ['recovered', 'expired'].includes(decision.evidenceState),
+      decision.type === 'pace' &&
+      ['recovered', 'expired', 'not-continued', 'direction-conflict'].includes(
+        decision.evidenceState,
+      ),
   );
   if (paceCue) {
     $('paceAdvice').textContent = paceCue.title;
@@ -651,8 +654,12 @@ function render() {
       `${paceWaiting.id === 'fast' ? '近期偏快' : '已确认区间偏慢'} · ${waiting}`;
     $('paceEvidence').textContent = paceWaiting.evidence;
   } else if (paceEnded) {
-    $('paceAdvice').textContent =
-      paceEnded.evidenceState === 'recovered' ? '近期未达偏快条件' : '近期语速依据已过期';
+    $('paceAdvice').textContent = {
+      recovered: '近期未达偏快条件',
+      expired: '近期语速依据已过期',
+      'not-continued': '新增片段未继续偏快',
+      'direction-conflict': '近期节奏不支持偏慢 · 暂不建议加快',
+    }[paceEnded.evidenceState];
     $('paceEvidence').textContent = paceEnded.evidence || paceEnded.reason;
   }
   drawPose(session.lastPoints);

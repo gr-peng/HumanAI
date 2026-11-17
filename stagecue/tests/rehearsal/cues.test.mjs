@@ -15,6 +15,13 @@ const settings = {
   cooldown: 20,
   unit: '词/分',
 };
+// These policy fixtures vary the supplied summary rates to test hysteresis;
+// tracker integration tests separately verify their calculation from real words.
+const onsetsAt = (end, rate = 200) =>
+  Array.from({ length: rate < 115 ? 7 : 17 }, (_, index) => ({
+    start: end - 4 + index * (rate < 115 ? 2 / 3 : 1 / 4),
+    units: 1,
+  }));
 const metric = (rate) => ({
   reliable: true,
   canCue: true,
@@ -36,6 +43,7 @@ const metric = (rate) => ({
     duration: 4,
     windowStart: 4,
     end: 8,
+    onsets: onsetsAt(8, rate),
     age: 0.2,
   },
 });
@@ -62,6 +70,7 @@ const update = (policy, now, overrides = {}) => {
         fast: {
           ...value.fast,
           end: now,
+          onsets: onsetsAt(now, value.fast.rate),
           windowStart: now - value.fast.duration,
           wordCount: 16 + Math.floor(now * 4),
         },
@@ -304,6 +313,7 @@ test('timer refreshes cannot turn one frozen fast observation into a reminder', 
   const policy = new CuePolicy();
   const pace = metric(220);
   pace.fast.end = 10;
+  pace.fast.onsets = onsetsAt(10);
   pace.fast.windowStart = 6;
   const args = { settings, voiceActive: true, pace };
   policy.update({ ...args, now: 10.2 });
@@ -315,7 +325,7 @@ test('timer refreshes cannot turn one frozen fast observation into a reminder', 
   policy.update({
     ...args,
     now: 11.3,
-    pace: { ...pace, fast: { ...pace.fast, end: 10.5, wordCount: 17 } },
+    pace: { ...pace, fast: { ...pace.fast, end: 10.5, onsets: onsetsAt(10.5), wordCount: 17 } },
   });
   assert.deepEqual(
     policy.active,
@@ -325,7 +335,7 @@ test('timer refreshes cannot turn one frozen fast observation into a reminder', 
   policy.update({
     ...args,
     now: 11.4,
-    pace: { ...pace, fast: { ...pace.fast, end: 10.75, wordCount: 18 } },
+    pace: { ...pace, fast: { ...pace.fast, end: 10.75, onsets: onsetsAt(10.75), wordCount: 18 } },
   });
   assert.deepEqual(ids(policy.active), ['fast']);
 });

@@ -139,6 +139,30 @@ export async function runRehearsalPace(context, base, output) {
     );
     assert.equal(await page.locator('#paceCue').textContent(), 'Speed up ↑');
     assert.equal(await page.locator('#paceCue').isVisible(), true);
+    await configure({ wordsPerSecond: 2.5 });
+    await page.clock.runFor(3000);
+    const normalRecovery = {
+      rate: await rate(),
+      visible: await page.locator('#paceCue').isVisible(),
+      advice: await page.locator('#paceAdvice').textContent(),
+      evidence: await page.locator('#paceEvidence').textContent(),
+    };
+    assert.ok(
+      normalRecovery.rate < 105,
+      'the eight-second mean still contains the old slow speech',
+    );
+    assert.equal(
+      normalRecovery.visible,
+      false,
+      'new normal evidence withdraws the old slow advice',
+    );
+    assert.match(normalRecovery.advice, /近期节奏不支持偏慢/);
+    assert.match(normalRecovery.evidence, /已确认区间.*近期.*末段.*不支持偏慢/);
+    await page.screenshot({
+      path: path.join(output, 'step4-slow-normal-recovery.png'),
+      fullPage: true,
+    });
+    await configure({ wordsPerSecond: 1 });
     await configure({ speaking: false, noEvents: true });
     await page.clock.runFor(8500);
     assert.equal(await page.locator('#paceCue').isHidden(), true);
@@ -186,6 +210,23 @@ export async function runRehearsalPace(context, base, output) {
     assert.ok(Number.isFinite(measured.processingLag));
     assert.equal(typeof measured.canStart, 'boolean');
     assert.ok(report.cues.some((cue) => cue.id === 'fast' && cue.evidenceEnd > cue.evidenceStart));
+    const firstFast = report.cues.find((cue) => cue.id === 'fast');
+    const confirmation = firstFast.confirmation;
+    assert.ok(confirmation && confirmation.duration >= 0.75 && confirmation.rate > 165);
+    const confirmedUnits = report.captions[0].words.filter(
+      (word) => word.start >= confirmation.start - 1e-7 && word.start < confirmation.end - 1e-7,
+    ).length;
+    assert.equal(
+      confirmation.units,
+      confirmedUnits,
+      'first fast confirmation counts its own half-open audio interval',
+    );
+    assert.ok(Math.abs(confirmation.duration - (confirmation.end - confirmation.start)) < 1e-7);
+    assert.ok(Math.abs(confirmation.rate - (confirmedUnits * 60) / confirmation.duration) < 1e-7);
+    fs.writeFileSync(
+      path.join(output, 'step4-pace-transition-observations.json'),
+      JSON.stringify({ accelerationDelay, normalRecovery, firstFast }, null, 2),
+    );
     const firstTrend = report.metrics.find((m) => Number.isFinite(m.trendRate));
     const plottedFirstX = Number(
       (await page.locator('#reviewTrendLine').getAttribute('d')).trim().match(/^M([\d.]+),/)[1],
@@ -239,6 +280,7 @@ export async function runRehearsalPace(context, base, output) {
     return [
       'local fast evidence before the eight-second mean, normal-tail withdrawal and disclosed data age',
       'stable-word pace before final, fast/slow switching, silence and resuming',
+      'normal local evidence withdraws slow advice while the eight-second mean is still low; first fast confirmation exports matching word/time bounds',
       'raw silence prevents first display despite a held speech flag; resumed speech still allows advice',
       'independent audio progress, backlog gating, complete final archive and v4 interval report',
     ];

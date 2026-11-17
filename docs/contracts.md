@@ -104,6 +104,10 @@
 
 计词由实时私有 `countPaceWords` 定义：撇号词一个，整体缩写如AIAA/U.S.一个，带千分位和小数的数字一个，连字符分词，重复和um/uh保留。数字只按识别写法计数，不猜读法；子词token数量不直接计入。共享 `countUnits` 和录后计数/调速不变。tiny及在线备用没有可靠逐词音频时间，仍保留字幕但不提供该实时语速与整轮平均。
 
+`snapshot.fast.onsets` 保存同一局部窗口已经聚合相同起点的 `{start,units}`，不包含词文本。偏快首次显示保留0.75秒墙钟、新增稳定词与音频推进要求，并直接检查从候选原证据末端起、新增词所覆盖的半开区间；若原锚点已移出局部窗口，使用窗口内首个后续起点。该区间至少0.75秒、按同一计词公式仍高于进入阈值才确认，右锚点的全部单位不计入。新片段不再偏快则取消待确认候选，不用可修订的累计词数相减推算语速。诊断和首次提醒可保存 `confirmation={start,end,duration,units,rate}`；`not-continued` 表示新片段不支持延续。
+
+偏慢首次显示除原有2秒墙钟、当前RMS讲话和8秒窗口条件外，还需新增稳定词。以候选初始最后稳定词起点为锚点，按上述半开区间方法直接检查至少2秒的新增音频，语速仍低于目标下限-5才确认，并同样保存 `confirmation`；不是把候选建立的墙钟时间当音频起点，以免重复承担识别延迟。可靠近期语速或末段语速达到目标下限+5时，取消待确认或已显示的偏慢提示，诊断以 `direction-conflict` 解释旧窗口与较新节奏不一致；不把冲突解释为整体表现正常。不要求偏慢时必须有6个近期起点，避免较慢讲话因局部窗口不足永久失去提醒。已显示慢提醒仍保留原有短停顿规则。上述规则不改变当前、趋势或近期语速数值及识别模型。
+
 `snapshot` 区分 `reliable`（是否有足够计时/计数依据）、`canCue`（是否允许提醒）、`reason`，并返回同口径趋势。静音不建立新提示；数据可用不表示ASR正确。`summary` 从麦克风起点到最后已采集音频计算含停顿平均，缺口或未处理尾音不能被删去后标为完整平均。
 
 ## 共享语音 worker
@@ -197,7 +201,7 @@
 | `pace`                                     | `unit/measure/counting/currentWindowSeconds/trendWindowSeconds/windowEnd/fastWindowSeconds/summary`；`windowEnd=count-supported-audio-boundary`，注明英文书写词规则、含停顿口径及整轮可用性 |
 | `limitations`                              | 当前四条能力限制说明                                                          |
 
-`metrics[].fast` 保存局部判断的 `rate/tailRate/units/wordCount/duration/windowStart/end/age/updateAge/lag/coverage/evidenceState/reliable/reason/canCue/canStart`，不可用rate为null；`canCue` 对当前窗口表示慢速提醒许可，局部偏快许可为 `fast.canCue`；`canStart/fast.canStart` 分别记录两类提醒首次显示需要的原始RMS讲话门控，已显示后的短停顿保持独立。`metrics[].pose` 当前仅为 `{range, sway, upperOnly}` 或 `null`。报告没有原始音视频、面部网格、长期用户档案或 LLM 总结。用户对候选/提醒的反馈只被记录，不在后台训练模型。
+`metrics[].fast` 保存局部判断的 `rate/tailRate/units/wordCount/onsets/duration/windowStart/end/age/updateAge/lag/coverage/evidenceState/reliable/reason/canCue/canStart`，不可用rate为null；`canCue` 对当前窗口表示慢速提醒许可，局部偏快许可为 `fast.canCue`；`canStart/fast.canStart` 分别记录两类提醒首次显示需要的原始RMS讲话门控，已显示后的短停顿保持独立。`metrics[].pose` 当前仅为 `{range, sway, upperOnly}` 或 `null`。报告没有原始音视频、面部网格、长期用户档案或 LLM 总结。用户对候选/提醒的反馈只被记录，不在后台训练模型。
 
 metrics保存当时实际可见估计，不用后来的final回写旧曲线；复盘趋势横轴使用trendWindowEnd对应的音频时间，不用回调/展示时刻代替证据时间；summary使用结束时最新有效稳定/最终词。`rateCoverage/trendCoverage` 是音频处理及缺口覆盖率，不是语音占比或识别正确率。报告升级只涉及实时业务，录后schema不变。
 

@@ -344,6 +344,9 @@ export class PaceTracker {
     return {
       ...result,
       tailRate,
+      // Reuse these counted onsets to check the new part of a cue candidate.
+      // The policy must not infer new words by subtracting revisable totals.
+      onsets: points,
       wordCount: words.length,
       updateAge,
       evidenceState,
