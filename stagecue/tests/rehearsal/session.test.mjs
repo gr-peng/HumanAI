@@ -37,6 +37,8 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.lastPoints = [{ x: 0.4, y: 0.3 }];
   session.faceState = { status: 'active', points: [{ x: 0.4, y: 0.3 }] };
   session.voiceActive = true;
+  session.asrFailed = true;
+  session.captionResults.set('old', { state: 'partial', text: 'old round' });
   session.diagnostics.inputs.pose = { points: session.lastPoints };
   session.diagnostics.history.push({ time: 1 });
   session.diagnostics.failures.push({ time: 2, kind: 'face', message: 'Old failure' });
@@ -57,6 +59,8 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.lastPoints, null);
   assert.deepEqual(session.faceState, { status: 'off' });
   assert.equal(session.voiceActive, false);
+  assert.equal(session.asrFailed, false);
+  assert.equal(session.captionResults.size, 0);
   assert.deepEqual(session.diagnostics.inputs, {});
   assert.deepEqual(session.diagnostics.history, []);
   assert.deepEqual(session.diagnostics.failures, []);
@@ -81,6 +85,7 @@ test('session export preserves v2 fields, second-based event times and user feed
     'language',
     'settings',
     'segments',
+    'captions',
     'cues',
     'issues',
     'metrics',
@@ -95,6 +100,7 @@ test('session export preserves v2 fields, second-based event times and user feed
   assert.deepEqual(report.cues, session.cues);
   assert.deepEqual(report.issues, session.issues);
   assert.deepEqual(report.metrics, session.metricHistory);
+  assert.deepEqual(report.captions, []);
   assert.equal(report.limitations.length, 4);
   assert.ok(!('audio' in report));
   assert.ok(!('video' in report));

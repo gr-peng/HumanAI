@@ -66,7 +66,7 @@ export async function runRehearsalFlow(context, base) {
     }, transcript);
     await page.clock.runFor(250);
     assert.deepEqual(errors, [], 'valid captions must not interrupt the render loop');
-    assert.equal(await page.locator('#liveCaption').textContent(), transcript);
+    assert.equal(await page.locator('#liveCaptionText').textContent(), transcript);
     assert.equal(await page.locator('.transcript-line:not(.provisional)').count(), 1);
     assert.equal(await page.locator('#rate').textContent(), '240');
     assert.match(await page.locator('#rateDetail').textContent(), /10 秒窗口.*秒前/);

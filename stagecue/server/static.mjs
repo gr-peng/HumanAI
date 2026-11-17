@@ -4,6 +4,7 @@ export const publicFiles = new Set([
   'rehearsal/index.html',
   'rehearsal/sensors.mjs',
   'rehearsal/browser-speech.mjs',
+  'rehearsal/local-speech.mjs',
   'rehearsal/face-input.mjs',
   'rehearsal/video-frame.mjs',
   'rehearsal/session.mjs',

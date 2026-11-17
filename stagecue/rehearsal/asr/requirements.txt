@@ -1,0 +1,7 @@
+# Included by the repository root requirements.txt.
+sherpa-onnx==2.0.1
+faster-whisper==1.2.1
+# CUDA 12 + cuDNN 8 compatibility (this workstation has CUDA 12.6).
+ctranslate2==4.4.0
+# CTranslate2 4.4 imports pkg_resources, removed in newer setuptools.
+setuptools==80.9.0
