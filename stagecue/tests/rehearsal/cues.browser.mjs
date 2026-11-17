@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 // Run with Chromium's fake capture device. The real camera/face input classes,
-// trackers, policy and view run unchanged; only model and audio results are fixed.
+// trackers, policy and view run unchanged; model observations, timed stable words
+// and PCM activity are controlled. No final is needed to exercise pace advice.
 const models = `
   class Pose {
     static POSE_CONNECTIONS=[{start:11,end:12},{start:11,end:23},{start:12,end:24},{start:23,end:24}];
@@ -44,19 +45,19 @@ const sensors = `
   export class AudioInput {
     constructor(callbacks){Object.assign(this,callbacks);this.active=false;}
     async start(){
-      this.active=true;this.end=0;this.onReady();this.onStatus('active','测试音频已连接');
+      this.active=true;this.onReady();this.origin=this.now();this.samplesSeen=0;
+      this.onStatus('active','测试音频已连接');
       const tick=()=>{
-        const s=window.__cueTest,t=this.now();
-        this.onLevel({rms:s.speaking ? .05 : 0,voiceActive:s.speaking});
-        this.onObservation({kind:'audio',status:'active',at:performance.now(),measurements:{voiceActive:s.speaking}});
-        // First result provides the tracker's required eight-second baseline.
-        if(t-this.end<(this.end?2:8))return;
-        const segment={start:this.end,end:t,valid:!s.invalid,
-          text:Array(Math.max(1,Math.round((t-this.end)*4))).fill('sample').join(' ')};
-        this.end=t;
-        this.onObservation({kind:'asr',status:s.invalid?'error':'active',at:performance.now(),
-          measurements:{resultAt:performance.now(),resultStart:segment.start,resultEnd:t}});
-        this.onResult(segment);
+        const s=window.__cueTest,endSample=Math.round((this.now()-this.origin)*16000);
+        if(endSample<=this.samplesSeen)return;
+        const start=this.origin+this.samplesSeen/16000,end=this.origin+endSample/16000;
+        this.onLevel({start,end,rms:s.speaking ? .05 : 0,
+          voiceActive:s.speaking,speechDetected:s.speaking});
+        this.onObservation({kind:'audio',status:'active',at:performance.now(),
+          measurements:{voiceActive:s.speaking,sampleEnd:end}});
+        this.onSamples(new Float32Array(endSample-this.samplesSeen),
+          {sampleRate:16000,startSample:this.samplesSeen,audioOrigin:this.origin});
+        this.samplesSeen=endSample;
       };
       tick();this.timer=setInterval(tick,100);
     }
@@ -66,8 +67,59 @@ const sensors = `
   }
 `;
 
+const speech = `
+  export class LocalSpeech {
+    constructor(callbacks){Object.assign(this,callbacks);this.active=false;}
+    async prepare(){
+      this.active=true;this.failed=false;this.origin=null;this.words=[];this.revision=0;
+      this.sessionId=crypto.randomUUID();window.__cueTest.finalResults=0;
+      this.onStatus('active','测试稳定英文字幕已连接');
+    }
+    feed(samples,{startSample,audioOrigin}){
+      if(!this.active)return;
+      if(this.origin===null){this.origin=audioOrigin;this.nextWord=audioOrigin+.125;}
+      const s=window.__cueTest,end=audioOrigin+(startSample+samples.length)/16000;
+      this.end=end;
+      this.onProgress({audioOrigin,capturedEnd:end,processedEnd:end});
+      if(s.invalid){
+        this.failed=true;this.active=false;
+        this.onGap({start:this.origin,end,text:'',valid:false,reason:'测试识别片段有缺失'});
+        this.onStatus('error','测试识别片段有缺失');
+        return;
+      }
+      const before=this.words.length;
+      while(this.nextWord<end){
+        if(s.speaking)this.words.push({text:'sample',start:this.nextWord,end:null,
+          timingSource:'zipformer-token-start'});
+        this.nextWord+=.25;
+      }
+      if(this.words.length!==before)this.emit(false);
+      this.onObservation({kind:'asr',status:'active',at:performance.now(),
+        measurements:{sampleEnd:end,resultAt:performance.now(),resultStart:this.origin,
+          resultEnd:end,queueDepth:0,bufferSeconds:0,busy:false}});
+    }
+    emit(final){
+      const count=final?this.words.length:Math.max(0,this.words.length-1);
+      const text=this.words.map(word=>word.text).join(' ');
+      this.onEvent({sessionId:this.sessionId,resultId:this.sessionId+':1',revision:++this.revision,
+        state:final?'final':count?'stable':'partial',start:this.origin,end:this.end,audioEnd:this.end,
+        text,stableText:this.words.slice(0,count).map(word=>word.text).join(' '),
+        stableWordCount:count,words:this.words.map(word=>({...word})),
+        timingSource:'zipformer-token-start',valid:true,inferenceMs:0});
+      if(final)window.__cueTest.finalResults++;
+    }
+    async finish(){
+      if(this.failed)return {incomplete:true};
+      if(this.words.length)this.emit(true);
+      this.active=false;
+      return {incomplete:false};
+    }
+    cancel(){this.active=false;}
+  }
+`;
+
 const setInput = (page, values) => page.evaluate((v) => Object.assign(window.__cueTest, v), values);
-const shown = (page, id) => page.locator(`#${id}`).waitFor({ state: 'visible', timeout: 5000 });
+const shown = (page, id) => page.locator(`#${id}`).waitFor({ state: 'visible', timeout: 12000 });
 const hidden = (page, id) => page.locator(`#${id}`).waitFor({ state: 'hidden', timeout: 5000 });
 
 async function assertPlacement(page) {
@@ -135,6 +187,7 @@ export async function runRehearsalCues(context, base, output) {
       smile: 0.7,
       poseMissing: false,
       shoulderShift: 0,
+      finalResults: 0,
     };
     window.__cueStreams = [];
     const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -150,10 +203,13 @@ export async function runRehearsalCues(context, base, output) {
   await page.route('**/rehearsal/sensors.mjs', (r) =>
     r.fulfill({ contentType: 'text/javascript', body: sensors }),
   );
+  await page.route('**/rehearsal/local-speech.mjs', (r) =>
+    r.fulfill({ contentType: 'text/javascript', body: speech }),
+  );
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.locator('#captionProvider').selectOption('local');
+    await page.locator('#captionProvider').selectOption('streaming');
     await page.locator('#goalTime').uncheck();
     await page.locator('#goalVoice').uncheck();
     await page.locator('#goalHead').uncheck();
@@ -164,14 +220,19 @@ export async function runRehearsalCues(context, base, output) {
       () => document.querySelector('#sessionState').textContent === '练习进行中',
     );
     await page.waitForFunction(() => window.__cueTest.faceCalls > 2);
-    await page.waitForFunction(() => Number(document.querySelector('#rate').textContent) > 160);
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator('#rate').textContent(), '—');
     assert.equal(
       await page.locator('#paceCue').isHidden(),
       true,
       'silent input cannot start pace advice',
     );
     await setInput(page, { speaking: true });
+    await page.waitForFunction(() => Number(document.querySelector('#rate').textContent) > 160);
     await shown(page, 'paceCue');
+    assert.equal(await page.evaluate(() => window.__cueTest.finalResults), 0);
+    assert.equal(await page.locator('.transcript-line:not(.provisional)').count(), 0);
+    assert.equal(await page.locator('.transcript-line.provisional').count(), 1);
     assert.equal(await page.locator('#paceCue').textContent(), 'Slow down ↓');
     assert.notEqual(await page.locator('#faceCues').getAttribute('data-placement'), 'fixed');
     assert.equal(await page.locator('#smileCue').isHidden(), true);
@@ -289,7 +350,8 @@ export async function runRehearsalCues(context, base, output) {
     await page.locator('.stage').screenshot({ path: path.join(output, 'step2-audio-only.png') });
     await setInput(page, { invalid: true });
     await hidden(page, 'paceCue');
-    assert.match(await page.locator('#rateDetail').textContent(), /片段有缺失/);
+    assert.equal(await page.locator('#rate').textContent(), '—');
+    assert.match(await page.locator('#rateDetail').textContent(), /缺失|不可用|暂停/);
     await page.locator('#stop').click();
     await shown(page, 'review');
     assert.deepEqual(errors, []);
@@ -300,7 +362,7 @@ export async function runRehearsalCues(context, base, output) {
       true,
     );
     return [
-      'stage pace advice during speech, short/long silence, recovery and invalid input',
+      'stable-word pace advice before any final, short/long silence, recovery and invalid input',
       'face anchoring without smile/debug goals and fixed fallback without face/camera',
       'two-second smile advice without pose, recovery and loss reset',
       'concurrent advice, shared controls, stable history and independent debug landmarks',

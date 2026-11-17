@@ -86,7 +86,7 @@ export function sessionTime(session, timestamp = performance.now()) {
 
 export function sessionReport(session) {
   return {
-    schema: 'stagecue-session-v2',
+    schema: 'stagecue-session-v4',
     startedAt: session.startedAt,
     durationSeconds: session.endTime,
     language: session.pace.language,
@@ -96,6 +96,16 @@ export function sessionReport(session) {
     cues: session.cues,
     issues: session.issues,
     metrics: session.metricHistory,
+    pace: {
+      unit: 'words/minute',
+      measure: 'speech-rate-including-pauses',
+      counting: 'rehearsal-english-v1',
+      currentWindowSeconds: 8,
+      trendWindowSeconds: 30,
+      windowEnd: 'count-supported-audio-boundary',
+      fastWindowSeconds: 4,
+      summary: session.pace.summary(),
+    },
     limitations: [
       'ASR-derived rate and disfluency candidates; not manually verified',
       'Partial syllables may be omitted by ASR',

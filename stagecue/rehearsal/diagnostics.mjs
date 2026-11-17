@@ -1,3 +1,5 @@
+import { paceExplanation } from './tracking.mjs';
+
 // Read-only explanations of the existing rules. This module does not schedule cues.
 const detectionLabels = {
   off: '未开启',
@@ -192,12 +194,16 @@ export function diagnosticSnapshot({
       resultAgeMs: detection === 'off' ? null : age(input),
       inferenceMs: detection === 'off' ? null : (input?.inferenceMs ?? null),
       measurements: detection === 'off' ? {} : scalarValues(measurements),
-      candidates: decisions.map(({ id, status, reason, ageSeconds }) => ({
-        id,
-        status,
-        reason,
-        ageSeconds,
-      })),
+      candidates: decisions.map(
+        ({ id, status, reason, ageSeconds, evidenceState, confirmation }) => ({
+          id,
+          status,
+          reason,
+          ageSeconds,
+          ...(evidenceState ? { evidenceState } : {}),
+          ...(confirmation ? { confirmation } : {}),
+        }),
+      ),
     };
   };
   const rows = [
@@ -268,13 +274,19 @@ export function diagnosticSnapshot({
     ? 'error'
     : soundState !== 'tracked'
       ? soundState
-      : !pace?.duration || pace.duration < 8 || pace.totalUnits < 3
-        ? 'collecting'
-        : pace.coverage < 0.85
-          ? 'missing'
-          : pace.lag > 15
-            ? 'stale'
-            : 'tracked';
+      : pace?.reliable || pace?.fast?.reliable
+        ? 'tracked'
+        : pace?.reason === 'backlog'
+          ? 'stale'
+          : ['gap', 'missing-timestamps', 'unsupported'].includes(pace?.reason)
+            ? 'missing'
+            : 'collecting';
+  const fastRule =
+    pace?.fast?.evidenceState === 'waiting-new-words'
+      ? '等待下一批稳定词，保留已有偏快状态，不新建或首次显示'
+      : pace?.fast?.canCue
+        ? '近期2–4秒稳定词及末尾节奏，首次显示须新增稳定词区间继续偏快'
+        : paceExplanation(pace?.fast);
   rows.push(
     row(
       'pace',
@@ -287,17 +299,36 @@ export function diagnosticSnapshot({
         durationSeconds: pace?.duration ?? 0,
         coverage: pace?.coverage ?? 0,
         lagSeconds: pace?.lag ?? null,
+        ageSeconds: pace?.age ?? null,
+        windowStart: pace?.windowStart ?? null,
+        windowEnd: pace?.end ?? null,
+        reason: pace?.reason ?? null,
         reliable: !!pace?.reliable,
+        canCue: !!pace?.canCue,
+        currentCanStart: !!pace?.canStart,
+        trendRate: pace?.trendRate ?? null,
+        trendReliable: !!pace?.trendReliable,
+        trendWindowStart: pace?.trendWindowStart ?? null,
+        trendWindowEnd: pace?.trendEnd ?? null,
+        trendAgeSeconds: pace?.trendAge ?? null,
+        fastRate: pace?.fast?.rate ?? null,
+        fastTailRate: pace?.fast?.tailRate ?? null,
+        fastReliable: !!pace?.fast?.reliable,
+        fastCanCue: !!pace?.fast?.canCue,
+        fastCanStart: !!pace?.fast?.canStart,
+        fastWordCount: pace?.fast?.wordCount ?? null,
+        fastReason: pace?.fast?.reason ?? null,
+        fastWindowStart: pace?.fast?.windowStart ?? null,
+        fastWindowEnd: pace?.fast?.end ?? null,
+        fastAgeSeconds: pace?.fast?.age ?? null,
+        fastUpdateAgeSeconds: pace?.fast?.updateAge ?? null,
+        fastEvidenceState: pace?.fast?.evidenceState ?? null,
         minRate: settings.minRate,
         maxRate: settings.maxRate,
         voiceActive: session.voiceActive,
       },
       ['fast', 'slow'],
-      !pace?.reliable
-        ? '至少需要 8 秒有效片段、85% 覆盖率及 3 个计数单位；结果延迟不能超过 15 秒'
-        : pace.rate < settings.minRate && !session.voiceActive
-          ? '短暂停顿最多保留已在讲话时建立的判断 3 秒；静音不建立新候选'
-          : '当前数值未形成语速候选',
+      `偏快：${fastRule}；偏慢：${pace?.canCue ? '已确认8秒含停顿语速，至少2秒新增稳定词区间继续偏慢；近期恢复则撤下' : paceExplanation(pace)}。两类首次显示均要求当前RMS发声；音频证据年龄、距新增词到达时间与处理积压分别记录。`,
       overlays.pace,
     ),
   );

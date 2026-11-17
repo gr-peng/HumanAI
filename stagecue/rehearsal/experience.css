@@ -405,3 +405,17 @@
 .detection-values {
   font-variant-numeric: tabular-nums;
 }
+/* Pace trends share the rehearsal audio clock; gaps stay visible in the plot. */
+#reviewTrend {
+  margin: 16px 0 0;
+}
+#reviewTrend svg {
+  display: block;
+  width: 100%;
+  max-height: 140px;
+}
+#reviewTrend figcaption {
+  font-size: 12px;
+  color: var(--muted, #61705b);
+  line-height: 1.6;
+}

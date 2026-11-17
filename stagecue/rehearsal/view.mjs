@@ -1,4 +1,5 @@
 import { clamp } from '../shared/math.mjs';
+import { paceExplanation } from './tracking.mjs';
 import { drawDetections } from './detection-view.mjs';
 import {
   faceBounds,
@@ -237,17 +238,12 @@ export function createRehearsalView({
     $('cameraEmpty').hidden = false;
     $('captureLabel').textContent = '设备已释放';
     $('review').hidden = false;
-    const units = session.pace.segments
-      .filter((s) => s.valid !== false)
-      .reduce((n, s) => n + s.units, 0);
-    const duration = session.pace.segments
-      .filter((s) => s.valid !== false)
-      .reduce((n, s) => n + s.end - s.start, 0);
+    const summary = session.pace.summary();
     const stat = $('reviewStats');
     stat.replaceChildren();
     for (const [value, label] of [
       [format(session.endTime), '练习时长'],
-      [duration ? Math.round((units * 60) / duration) : '—', `已识别片段平均${settings().unit}`],
+      [summary.reliable ? summary.rate : '—', '整轮平均词/分 · 含停顿'],
       [session.cues.length, '收到的提醒'],
     ]) {
       const box = document.createElement('div'),
@@ -258,9 +254,37 @@ export function createRehearsalView({
       box.append(strong, span);
       stat.append(box);
     }
-    $('reviewNote').textContent = session.lateResultWarning
-      ? '部分音频片段未完成识别，均值只覆盖已识别片段。记录不包含录音录像。'
-      : '没有提醒不等于完美表现；也可能没有足够可靠的信号。选择一条有帮助的建议，下一轮只练这一点。';
+    $('reviewNote').textContent =
+      (summary.reliable
+        ? `按麦克风音频的 ${summary.duration.toFixed(1)} 秒、${summary.units} 个计数词计算，包含停顿。`
+        : `整轮语速暂不可用：${paceExplanation(summary)}。`) +
+      '语速受转写错误影响；没有提醒不等于表现正常。记录不包含录音录像。';
+    const samples = session.metricHistory;
+    const values = samples.filter(
+      (m) => Number.isFinite(m.trendRate) && Number.isFinite(m.trendWindowEnd),
+    );
+    $('reviewTrend').hidden = !values.length;
+    if (values.length) {
+      const ceiling =
+        Math.ceil(Math.max(settings().maxRate, ...values.map((m) => m.trendRate)) / 50) * 50 || 50;
+      let penDown = false;
+      const path = samples
+        .map((m) => {
+          if (!Number.isFinite(m.trendRate) || !Number.isFinite(m.trendWindowEnd)) {
+            penDown = false;
+            return '';
+          }
+          const x = 8 + (m.trendWindowEnd / Math.max(1, session.endTime)) * 584;
+          const y = 112 - (m.trendRate / ceiling) * 100;
+          const command = `${penDown ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+          penDown = true;
+          return command;
+        })
+        .join(' ');
+      $('reviewTrendLine').setAttribute('d', path);
+      $('reviewTrendLabel').textContent =
+        `30秒趋势 · 含停顿 · 纵轴 0–${ceiling} 词/分，横轴为音频时间 00:00–${format(session.endTime)}；各点位于统计区间末端，空白处无可靠数据。`;
+    }
   }
 
   function appendCue(cue) {
@@ -356,21 +380,15 @@ export function createRehearsalView({
     $('targetZone').style.left = `${clamp((s.minRate / scale) * 100, 0, 98)}%`;
     $('targetZone').style.width =
       `${clamp(((s.maxRate - s.minRate) / scale) * 100, 1, 100 - (s.minRate / scale) * 100)}%`;
-    $('rate').textContent =
-      !session.asrFailed && p.duration >= 1 && p.totalUnits > 0 ? p.rate : '—';
-    $('rateMarker').hidden = session.asrFailed || p.rate === null || !p.totalUnits;
+    $('rate').textContent = p.reliable ? p.rate : '—';
+    $('rateMarker').hidden = !p.reliable;
     $('rateMarker').style.left = `${clamp(((p.rate || 0) / scale) * 100, 0, 99)}%`;
-    $('rateDetail').textContent = session.asrFailed
-      ? '字幕不可用 · 暂停语速判断'
-      : !p.duration
-        ? '等待第一段语音'
-        : !p.totalUnits
-          ? '尚未识别到有效语音'
-          : p.coverage < 0.85
-            ? '片段有缺失 · 暂停语速提醒'
-            : p.lag > 15 && live
-              ? `结果已延迟 ${Math.round(p.lag)} 秒 · 暂停提醒`
-              : `约 ${Math.round(p.duration)} 秒窗口 · ${live ? `${Math.round(p.lag)} 秒前` : '本轮最后结果'}`;
+    $('rateDetail').textContent = p.reliable
+      ? `${live ? '已确认' : '本轮最后已确认'} ${Math.round(p.duration)} 秒 · 含停顿 · 数据落后 ${p.age.toFixed(1)} 秒${p.canCue ? '' : ` · ${paceExplanation(p)}`}`
+      : paceExplanation(p);
+    $('rateTrend').textContent = p.trendReliable
+      ? `已确认 ${Math.round(p.trendDuration)} 秒趋势：${p.trendRate} 词/分（含停顿）· 落后 ${p.trendAge.toFixed(1)} 秒`
+      : `30秒趋势：${paceExplanation({ reason: p.trendReason })}`;
     $('cameraEmpty').hidden = camera.active;
     $('recalibrate').disabled = !camera.active;
     if (!camera.active) {

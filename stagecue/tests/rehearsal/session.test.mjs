@@ -69,7 +69,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.deviceStates.audio, 'active');
 });
 
-test('session export preserves v2 fields, second-based event times and user feedback', () => {
+test('session v4 export identifies supported pace intervals while preserving final captions and feedback', () => {
   const session = createRehearsalState();
   session.startedAt = '2026-11-15T12:00:00.000Z';
   session.endTime = 4.5;
@@ -89,9 +89,10 @@ test('session export preserves v2 fields, second-based event times and user feed
     'cues',
     'issues',
     'metrics',
+    'pace',
     'limitations',
   ]);
-  assert.equal(report.schema, 'stagecue-session-v2');
+  assert.equal(report.schema, 'stagecue-session-v4');
   assert.equal(report.startedAt, session.startedAt);
   assert.equal(report.durationSeconds, 4.5);
   assert.deepEqual(report.segments, [
@@ -101,6 +102,16 @@ test('session export preserves v2 fields, second-based event times and user feed
   assert.deepEqual(report.issues, session.issues);
   assert.deepEqual(report.metrics, session.metricHistory);
   assert.deepEqual(report.captions, []);
+  assert.equal(report.pace.measure, 'speech-rate-including-pauses');
+  assert.equal(report.pace.currentWindowSeconds, 8);
+  assert.equal(report.pace.trendWindowSeconds, 30);
+  assert.equal(report.pace.windowEnd, 'count-supported-audio-boundary');
+  assert.equal(report.pace.fastWindowSeconds, 4);
+  assert.equal(
+    report.pace.summary.reliable,
+    false,
+    'final text without word times cannot supply an accurate average',
+  );
   assert.equal(report.limitations.length, 4);
   assert.ok(!('audio' in report));
   assert.ok(!('video' in report));

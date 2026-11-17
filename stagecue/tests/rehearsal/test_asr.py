@@ -179,9 +179,30 @@ class ASRTests(unittest.TestCase):
         self.assertEqual(first["resultId"], stable["resultId"])
         self.assertEqual(stable["revision"], 2)
         self.assertEqual(stable["stableText"], "hello")
+        self.assertEqual(first["stableWordCount"], 0)
+        self.assertEqual(stable["stableWordCount"], 1)
         self.assertEqual(session._event(words, "hello world", 5, "test"), [])
         final = session._event(words, "hello world", 5, "test", final=True)[0]
         self.assertEqual(final["stableText"], "hello world")
+        self.assertEqual(final["stableWordCount"], len(final["words"]))
+
+    def test_stable_word_count_tracks_revisions_and_preserves_true_repeated_words(self):
+        session = ResultSession("one", 0)
+        words = [
+            {"text": text, "start": None, "end": None} for text in ["we", "we", "agree"]
+        ]
+        session._event(words, "we we agree", 0, "test")
+        stable = session._event(words, "we we agree", 0, "test")[0]
+        self.assertEqual(stable["stableWordCount"], 2)
+        cased_words = [{**word, "text": word["text"].upper()} for word in words]
+        cased = session._event(cased_words, "WE WE AGREE", 0, "test")[0]
+        self.assertEqual(cased["resultId"], stable["resultId"])
+        self.assertEqual(cased["stableWordCount"], 2)
+        revised = [{**words[0]}, {**words[1], "text": "all"}, {**words[2]}]
+        changed = session._event(revised, "we all agree", 0, "test")[0]
+        self.assertEqual(changed["stableWordCount"], 1)
+        final = session._event(revised, "we all agree", 0, "test", final=True)[0]
+        self.assertEqual(final["stableWordCount"], 3)
 
     def test_gap_overlap_and_invalid_audio_are_rejected_without_advancing(self):
         session = ResultSession("one", 0)

@@ -61,6 +61,47 @@ export class CaptionRevisions {
     const previous = this.results.get(event.resultId);
     if (previous && (previous.state === 'final' || event.revision <= previous.revision))
       return false;
+    if (
+      !Array.isArray(event.words) ||
+      !Number.isInteger(event.stableWordCount) ||
+      event.stableWordCount < 0 ||
+      event.stableWordCount > event.words.length ||
+      (event.state === 'final' && event.stableWordCount !== event.words.length) ||
+      (event.state === 'partial' && event.stableWordCount !== 0) ||
+      (event.state === 'stable' && event.stableWordCount === 0) ||
+      typeof event.stableText !== 'string'
+    )
+      throw new Error('本机字幕服务返回了无效的稳定词前缀，字幕已暂停。');
+    let lastStart = event.start,
+      lastEnd = event.start;
+    for (const word of event.words) {
+      if (!word || typeof word.text !== 'string' || !word.text.trim())
+        throw new Error('本机字幕服务返回了无效的单词记录，字幕已暂停。');
+      // Missing model timings are legitimate unknowns; the pace consumer can
+      // decline a judgement without losing the transcript. Never invent an end.
+      for (const key of ['start', 'end']) {
+        const time = word[key];
+        if (
+          time !== null &&
+          (!Number.isFinite(time) || time < event.start || time > event.audioEnd)
+        )
+          throw new Error('本机字幕服务返回了无效的单词音频时间，字幕已暂停。');
+      }
+      if (
+        (word.start !== null && word.start < lastStart) ||
+        (word.end !== null && word.end < lastEnd) ||
+        (word.start !== null && word.end !== null && word.end < word.start)
+      )
+        throw new Error('本机字幕服务返回了倒序的单词音频时间，字幕已暂停。');
+      if (word.start !== null) lastStart = word.start;
+      if (word.end !== null) lastEnd = word.end;
+    }
+    const prefix = event.words
+      .slice(0, event.stableWordCount)
+      .map((word) => word.text.trim())
+      .join(' ');
+    if (prefix.toLowerCase() !== event.stableText.toLowerCase())
+      throw new Error('本机字幕服务返回了不一致的稳定词前缀，字幕已暂停。');
     this.results.set(event.resultId, event);
     return true;
   }
@@ -78,10 +119,19 @@ export class LocalSpeech {
     onEvent,
     onStatus,
     onObservation = () => {},
+    onProgress = () => {},
     onGap = () => {},
     fetchImpl = (...args) => fetch(...args),
   }) {
-    Object.assign(this, { onEvent, onStatus, onObservation, onGap, fetchImpl, generation: 0 });
+    Object.assign(this, {
+      onEvent,
+      onStatus,
+      onObservation,
+      onProgress,
+      onGap,
+      fetchImpl,
+      generation: 0,
+    });
     this.queue = [];
     this.buffered = 0;
     this.active = false;
@@ -155,10 +205,20 @@ export class LocalSpeech {
           '本机识别积压超过 3 秒，字幕和语速判断已暂停。请结束后重试或选择备用字幕。',
         );
       this.observe();
+      this.progress();
       this.pump();
     } catch (error) {
       this.fail(error);
     }
+  }
+  progress() {
+    // Successful audio requests advance even when the recognizer emits no text.
+    // This is accepted-audio progress, not a promise that its last word is stable.
+    this.onProgress({
+      audioOrigin: this.audioOrigin,
+      capturedEnd: this.audioOrigin + this.received / RATE,
+      processedEnd: this.audioOrigin + this.sent / RATE,
+    });
   }
   observe(event) {
     if (event) {
@@ -227,6 +287,8 @@ export class LocalSpeech {
         this.sent += this.inFlight;
         this.inFlight = 0;
         this.dispatch(result.events);
+        if (generation !== this.generation) return;
+        this.progress();
       }
     })()
       .catch((error) => {
@@ -262,6 +324,8 @@ export class LocalSpeech {
         const result = await this.request('finish', { sessionId: this.sessionId });
         if (generation !== this.generation) return { incomplete: true };
         this.dispatch(result.events);
+        if (generation !== this.generation) return { incomplete: true };
+        this.progress();
       }
       return { incomplete: false };
     } catch (error) {
