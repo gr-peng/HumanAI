@@ -35,6 +35,9 @@ export function createRehearsalState() {
     faceState: { status: 'off' },
     faceFailed: false,
     browserMode: false,
+    localMode: false,
+    asrFailed: false,
+    captionResults: new Map(),
     partialSegment: null,
     committedEnd: 0,
     diagnostics: createDiagnostics(),
@@ -67,6 +70,8 @@ export function resetRehearsalState(session, settings, script) {
   session.lastPoints = null;
   session.faceState = { status: 'off' };
   session.voiceActive = false;
+  session.asrFailed = false;
+  session.captionResults = new Map();
   session.diagnostics = createDiagnostics();
 }
 
@@ -87,6 +92,7 @@ export function sessionReport(session) {
     language: session.pace.language,
     settings: session.settingsHistory,
     segments: session.pace.segments,
+    captions: [...session.captionResults.values()],
     cues: session.cues,
     issues: session.issues,
     metrics: session.metricHistory,

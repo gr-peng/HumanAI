@@ -159,6 +159,7 @@ export class AudioInput {
     onLevel,
     onResult,
     onPartial = () => {},
+    onSamples = () => {},
     onStatus,
     onReady,
     now,
@@ -168,6 +169,7 @@ export class AudioInput {
       onLevel,
       onResult,
       onPartial,
+      onSamples,
       onStatus,
       onReady,
       onObservation,
@@ -276,10 +278,10 @@ export class AudioInput {
       await context.resume();
       if (generation !== this.generation) throw abort();
       this.source = context.createMediaStreamSource(stream);
-      this.node = new AudioWorkletNode(context, 'stagecue-capture');
-      this.mute = context.createGain();
-      this.mute.gain.value = 0;
-      this.source.connect(this.node).connect(this.mute).connect(context.destination);
+      // Capture has no speaker output. An outputless worklet is pulled actively;
+      // routing through a silent speaker sink can slow Chromium's audio clock.
+      this.node = new AudioWorkletNode(context, 'stagecue-capture', { numberOfOutputs: 0 });
+      this.source.connect(this.node);
       this.active = true;
       this.onReady();
       this.segmentStart = this.now();
@@ -306,6 +308,11 @@ export class AudioInput {
     }
   }
   consume(samples) {
+    this.onSamples(samples, {
+      sampleRate: this.context.sampleRate,
+      startSample: this.samplesSeen,
+      audioOrigin: this.audioOrigin,
+    });
     let energy = 0;
     for (const v of samples) energy += v * v;
     const rms = Math.sqrt(energy / samples.length);
@@ -499,10 +506,8 @@ export class AudioInput {
     this.stream = null;
     this.source?.disconnect();
     this.node?.disconnect();
-    this.mute?.disconnect();
     this.source = null;
     this.node = null;
-    this.mute = null;
     this.onLevel({ rms: 0, voiceActive: false });
     this.observe('audio', 'off');
     const context = this.context;

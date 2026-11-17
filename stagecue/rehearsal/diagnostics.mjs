@@ -264,8 +264,9 @@ export function diagnosticSnapshot({
       overlays.smile,
     ),
   ];
-  const paceDetection =
-    soundState !== 'tracked'
+  const paceDetection = session.asrFailed
+    ? 'error'
+    : soundState !== 'tracked'
       ? soundState
       : !pace?.duration || pace.duration < 8 || pace.totalUnits < 3
         ? 'collecting'

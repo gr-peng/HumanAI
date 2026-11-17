@@ -50,6 +50,45 @@
 
 画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；重复间隔限制同一建议的新历史记录，不隐藏有效的持续提示，也不阻塞其他类型。计时提示每轮一次，显示 8 秒。`stagecue-session-v2` 的结构和秒数基准不变，`cues` 是去重后的已展示提醒记录，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启微笑目标。
 
+## 实时英文流式识别
+
+实时页面默认使用本机英文流式字幕；语言固定为 `english`。录后语言范围及共享 worker 的多语言请求不变。浏览器本地 Whisper tiny 和明确同意后的在线识别是用户主动选择的备用；服务失败不自动切换引擎。
+
+`rehearsal/server/speech.mjs` 持有独立常驻 Python 进程，模型加载和预热后才报告就绪；进程使用 `STAGECUE_PYTHON`，未设置时使用启动环境的 `python`。Python 服务及识别实现位于 `rehearsal/asr/`，模型位于 `models/rehearsal/`，不使用录后任务锁、配置或模型目录。公共服务关闭时回收子进程。
+
+| 方法 | URL | 数据及语义 |
+| --- | --- | --- |
+| GET | `/api/rehearsal/speech/status` | `state: loading/ready/error`、`message`、`engine`、独立的 `token`；资源文件存在不等于模型已就绪 |
+| POST | `/api/rehearsal/speech/start` | `{sessionId, audioOrigin}`；UUID 标识本轮，`audioOrigin` 为麦克风开始时的会话秒数 |
+| POST | `/api/rehearsal/speech/audio` | `{sessionId, startSample, audio}`；`audio` 为 base64 的单声道 16 kHz Float32 little-endian PCM，`startSample` 是从本轮音频起点算起的整数采样位置 |
+| POST | `/api/rehearsal/speech/finish` | `{sessionId}`；排空剩余模型上下文、返回最终结果并释放流 |
+| POST | `/api/rehearsal/speech/cancel` | `{sessionId}`；立即隔离迟到结果，释放本轮流，不销毁常驻模型 |
+
+修改请求校验同源 Origin 和 `x-stagecue-speech-token`。浏览器约每 0.2 秒顺序发送，单次接口最多接收一秒音频、JSON 上限 256 KiB；会话最多四个。服务限制未决请求和同会话并发。页面离开、闲置、取消、推理失败或采样缺口均结束对应流，不自动恢复。Python stdout 仅为逐行 JSON，日志使用 stderr。
+
+音频连续重采样，静音也保留其采样位置，不压缩时间轴。浏览器积压超过三秒时停止该轮识别、显示失败并暂停字幕相关语速判断；已有最终片段可供复盘，缺失部分不作为有效静音。停止先释放设备，再最多等待二十秒整理结果。服务 finish 为模型上下文补充的静音不增加真实音频结束时间。
+
+响应为 `{sessionId, events}`。每个事件是当前语段的完整快照：
+
+```js
+{
+  sessionId, resultId, revision,
+  state: 'partial' | 'stable' | 'final',
+  start, end, audioEnd, text, displayText, stableText, words,
+  inferenceMs, timingSource
+}
+```
+
+- `resultId` 在同一语段内保持不变，`revision` 递增；消费者替换旧快照，不追加每次修订。拒绝旧会话、重复或更低版本、已结束语段的迟到更新。
+- `text/stableText/words` 保留识别原文。新增可选 `displayText` 仅改变ASCII字母大小写，与text等长且逐字符忽略大小写相同；不插标点、不增删词、不改变UTF-16偏移。旧结果缺此字段时显示text。Zipformer用同一sherpa运行时的英语大小写模型预测，正常更新只重算有界尾部窗口；大小写不是识别准确性的保证。页面保留I和已知项目名，并可采用现有讲稿中的内部混合大小写拼写，导出保留原text及最终显示的displayText。
+- 稳定显示以前缀的原始字符长度切分displayText。视频内层最多两行并贴尾，resize同样更新；下方记录和导出不裁剪全文。字幕复用已有面部坐标投影，在底部/顶部避让，极端近景无空位时移到画面下方；未知或过期面部位置不视为已验证无碰撞。这些显示策略不触发ASR结束或额外提交语速片段。
+- 若大小写推理失败或改变了原文字母，本轮停止该显示处理并保留原文，事件附带`displayWarning`，页面明确提示。原始识别流继续，不把纯显示故障记作音频丢失；新一轮重新建立显示状态。真正的音频/识别错误仍按原失败流程处理。
+- `start/end/audioEnd` 均为会话秒数；`audioEnd` 是已收到的真实音频末尾。Zipformer endpoint 使用已消费的模型边界，保留尚未解码的音频，不把 HTTP 到达时刻当作词时间。
+- Zipformer 依靠自然停顿结束语段，不在连续讲话第 20 秒强制重置；无条件上限与页面的 30 分钟整轮上限一致，避免把单词的子词切到两个语段。连续无足够停顿时，稳定字幕继续更新，旧语速统计仍等待最终片段；此限制留给后续语速步骤处理。
+- `partial` 用于尽早显示；`stable` 表示应用在连续输出中发现相同单词前缀（暂留最后一个词以容纳后续子词）；`final` 表示当前语段收束。稳定前缀仍可能修订，既不是置信度也不是永久不可修改的正确答案。
+- `words` 是合并后的英文词。Zipformer 仅提供 token 起点估计，词记录为 `{text, start, end: null, timingSource: 'zipformer-token-start'}`；无可用起点时 `start` 也是 null。small.en 对照使用 `whisper-word-estimate` 起止时间。两者均非人工声学真值。
+- 浏览器适配器的 `valid: true` 仅表示处理成功。字幕内容仍须用户核对。旧 `PaceTracker` 只接受一次提交的非重叠最终片段；稳定词驱动的语速重做属于后续步骤。
+
 ## 共享语音 worker
 
 实现：[speech-worker.mjs](../stagecue/shared/runtime/speech-worker.mjs)。调用路径从 [assets.mjs](../stagecue/shared/runtime/assets.mjs) 读取。
@@ -134,6 +173,7 @@
 | `startedAt`、`durationSeconds`、`language` | 会话起始 ISO 时间、时长秒数、统计语言                                         |
 | `settings`                                 | 带 `time` 的设置变更历史                                                      |
 | `segments`                                 | `PaceTracker` 接受的最终片段，含统计用 `units`；不包含临时快照                |
+| `captions`                                 | 新增字段：本机流式路径各 resultId 的最新快照，含单词与时间来源；失败后可能保留非 final 快照。旧报告无此字段、其他路径为空数组；不代替 `segments` 计数 |
 | `cues`                                     | 已展示的提醒及 `time`、`feedback` 等现有字段                                  |
 | `issues`                                   | 文本候选、文字偏移、片段级 `time/endTime`、用户反馈；片段时间不是精确词时间戳 |
 | `metrics`                                  | 约每秒一次的 `time/rate/rateCoverage/pose`；不可用指标保留为 `null`           |

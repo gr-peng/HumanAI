@@ -7,6 +7,9 @@ import { chromium } from 'playwright';
 import { runRehearsalFlow } from '../stagecue/tests/rehearsal/flow.browser.mjs';
 import { runRehearsalDiagnostics } from '../stagecue/tests/rehearsal/diagnostics.browser.mjs';
 import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
+import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
+import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
+import { runRehearsalCaptionLayout } from '../stagecue/tests/rehearsal/caption-layout.browser.mjs';
 
 const rehearsalOnly = process.argv.includes('--rehearsal-only');
 const source = path.resolve(process.env.STAGECUE_SMOKE_ROOT || 'stagecue');
@@ -111,10 +114,10 @@ try {
         await page.keyboard.press('Escape');
         await page.locator('#loadDemoScript').click();
         assert.match(await page.locator('#referenceScript').inputValue(), /Hello/);
-        await page.locator('#language').selectOption('chinese');
-        assert.equal(await page.locator('#minRate').inputValue(), '180');
-        await page.locator('#language').selectOption('english');
-        report.checks.push('help, demo script and language defaults');
+        assert.equal(await page.locator('#language').inputValue(), 'english');
+        assert.equal(await page.locator('#language').isDisabled(), true);
+        assert.equal(await page.locator('#language option').count(), 1);
+        report.checks.push('help, demo script and fixed English rehearsal language');
       }
       await page.close();
     }
@@ -130,6 +133,7 @@ try {
     assert.match(report.diagnostics, /全部自检通过/);
     report.checks.push('real local Whisper, Pose and Face diagnostic models');
     await page.goto(base);
+    await page.locator('#captionProvider').selectOption('local');
     await page.locator('#start').click();
     await page.waitForFunction(
       () =>
@@ -160,6 +164,12 @@ try {
     report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalCues(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalLocalSpeech(context, base)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalCaptionLayout(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalAudioClock(context, base)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

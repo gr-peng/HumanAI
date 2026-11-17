@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { appRoot } from './server/paths.mjs';
 import { resolvePublicFile } from './server/static.mjs';
 import { createRepairApi } from './recording/server/api.mjs';
+import { createSpeechApi } from './rehearsal/server/speech.mjs';
 export const root = appRoot;
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -30,6 +31,7 @@ const headers = {
 };
 export function createServer() {
   const repair = createRepairApi(headers);
+  const speech = createSpeechApi(headers);
   const server = http.createServer(async (req, res) => {
     let name;
     try {
@@ -43,7 +45,9 @@ export function createServer() {
       res.writeHead(403).end('Local access only');
       return;
     }
-    if (await repair(req, res, new URL(req.url, 'http://localhost'))) return;
+    const url = new URL(req.url, 'http://localhost');
+    if (await speech(req, res, url)) return;
+    if (await repair(req, res, url)) return;
     if (!['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(405, headers).end();
       return;
@@ -106,14 +110,26 @@ export function createServer() {
     });
   });
   server.on('close', repair.close);
+  server.on('close', () => speech.close());
+  server.warmupSpeech = speech.warmup;
   return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.STAGECUE_PORT || 8793),
     server = createServer();
-  server.listen(port, '127.0.0.1', () => console.log(`StageCue ready: http://127.0.0.1:${port}`));
+  server.listen(port, '127.0.0.1', () => {
+    console.log(`StageCue ready: http://127.0.0.1:${port}`);
+    server.warmupSpeech().catch((error) => console.error(`English captions: ${error.message}`));
+  });
+  const shutdown = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
   server.on('error', (e) => {
     console.error(e.message);
+    shutdown();
     process.exitCode = 1;
   });
 }

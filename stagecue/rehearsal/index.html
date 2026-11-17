@@ -94,7 +94,9 @@
                 <path d="M55 37v65M23 60h64M23 60l-8 40M87 60l8 40M55 102l-25 54M55 102l25 54" />
               </svg>
             </div>
-            <div id="liveCaption" class="live-caption" hidden aria-label="当前字幕"></div>
+            <div id="liveCaption" class="live-caption" hidden aria-label="当前字幕">
+              <div id="liveCaptionText" class="live-caption-text"></div>
+            </div>
             <div id="cameraEmpty" class="camera-empty">
               <div class="frame-icon" aria-hidden="true">
                 <svg viewBox="0 0 90 90">
@@ -113,6 +115,7 @@
               ><button id="recalibrate" class="glass-button" disabled>重新校准姿态</button>
             </div>
           </div>
+          <div id="captionDock" class="caption-dock" hidden></div>
           <p class="overlay-legend">
             Slow down ↓ 放慢 · Speed up ↑ 加快 · 🙂 可选微笑提示 ·
             黄色火柴人提示回到自然站姿。不同类型可同时显示。
@@ -219,18 +222,21 @@
               <legend class="sr-only">设备与练习设置</legend>
               <div class="field-row">
                 <label for="language">演讲语言</label
-                ><select id="language">
+                ><select id="language" disabled aria-label="本版实时排练使用英语">
                   <option value="english">English · 按单词</option>
-                  <option value="chinese">中文 · 按汉字</option>
                 </select>
               </div>
               <div class="field-row">
                 <label for="captionProvider">字幕模式</label
                 ><select id="captionProvider">
-                  <option value="local">本地增量 · 无需联网</option>
+                  <option value="streaming">本机英文流式字幕</option>
+                  <option value="local">浏览器本地字幕 · 备用</option>
                   <option value="browser">浏览器流式 · 需联网</option>
                 </select>
               </div>
+              <p id="speechServiceStatus" class="status-detail" role="status">
+                开始前检查本机英文字幕服务；识别失败时可结束本轮并选择备用。
+              </p>
               <div id="onlineSpeechNotice" hidden>
                 <p class="status-detail">
                   浏览器收到临时文字即显示，网络或服务不可用时可能失败。Chrome

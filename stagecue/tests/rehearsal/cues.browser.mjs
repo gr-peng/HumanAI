@@ -153,6 +153,7 @@ export async function runRehearsalCues(context, base, output) {
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(base, { waitUntil: 'networkidle' });
+    await page.locator('#captionProvider').selectOption('local');
     await page.locator('#goalTime').uncheck();
     await page.locator('#goalVoice').uncheck();
     await page.locator('#goalHead').uncheck();

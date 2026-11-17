@@ -1,6 +1,12 @@
 import { clamp } from '../shared/math.mjs';
 import { drawDetections } from './detection-view.mjs';
-import { faceBounds, smoothFaceBounds, projectFaceBounds, placeFaceCues } from './cue-position.mjs';
+import {
+  faceBounds,
+  smoothFaceBounds,
+  projectFaceBounds,
+  placeFaceCues,
+  placeCaption,
+} from './cue-position.mjs';
 export const $ = (id) => document.getElementById(id);
 export const format = (t) =>
   `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
@@ -86,14 +92,6 @@ export function createRehearsalView({
       h = (video.videoHeight || 480) * ratio,
       ox = (rect.width - w) / 2,
       oy = (rect.height - h) / 2,
-      top = stage.querySelector('.stage-top').getBoundingClientRect().bottom - rect.top + 12,
-      bottom = Math.min(
-        stage.querySelector('.stage-bottom').getBoundingClientRect().top - rect.top - 12,
-        $('liveCaption').hidden
-          ? rect.height
-          : $('liveCaption').getBoundingClientRect().top - rect.top - 12,
-      ),
-      bounds = { x: 12, y: top, width: rect.width - 24, height: Math.max(0, bottom - top) },
       face = projectFaceBounds(
         smoothedFace,
         video.videoWidth,
@@ -110,6 +108,42 @@ export function createRehearsalView({
         rect.height,
       ),
       obstacles = observedFace ? [observedFace] : [];
+    let top = stage.querySelector('.stage-top').getBoundingClientRect().bottom - rect.top + 12,
+      bottom = stage.querySelector('.stage-bottom').getBoundingClientRect().top - rect.top - 12;
+    const caption = $('liveCaption'),
+      dock = $('captionDock');
+    if (caption.hidden) {
+      if (caption.parentElement !== stage) stage.insertBefore(caption, $('cameraEmpty'));
+      dock.hidden = true;
+      caption.style.top = '';
+      caption.style.bottom = '';
+      delete caption.dataset.placement;
+    } else {
+      const size = caption.getBoundingClientRect(),
+        placement = placeCaption({
+          bounds: { x: 12, y: top, width: rect.width - 24, height: Math.max(0, bottom - top) },
+          width: size.width,
+          height: size.height,
+          faces: [face, observedFace],
+        });
+      caption.dataset.placement = placement.side;
+      if (placement.side === 'dock') {
+        dock.hidden = false;
+        if (caption.parentElement !== dock) dock.append(caption);
+        caption.style.top = '';
+        caption.style.bottom = '';
+      } else {
+        if (caption.parentElement !== stage) stage.insertBefore(caption, $('cameraEmpty'));
+        dock.hidden = true;
+        caption.style.top = `${placement.y}px`;
+        caption.style.bottom = 'auto';
+        obstacles.push(placement);
+        if (placement.side === 'top') top = placement.y + placement.height + 12;
+        else bottom = placement.y - 12;
+      }
+      $('liveCaptionText').scrollTop = $('liveCaptionText').scrollHeight;
+    }
+    const bounds = { x: 12, y: top, width: rect.width - 24, height: Math.max(0, bottom - top) };
     const place = (el, x, y) => {
       const width = el.getBoundingClientRect().width,
         height = el.getBoundingClientRect().height;
@@ -322,18 +356,21 @@ export function createRehearsalView({
     $('targetZone').style.left = `${clamp((s.minRate / scale) * 100, 0, 98)}%`;
     $('targetZone').style.width =
       `${clamp(((s.maxRate - s.minRate) / scale) * 100, 1, 100 - (s.minRate / scale) * 100)}%`;
-    $('rate').textContent = p.duration >= 1 && p.totalUnits > 0 ? p.rate : '—';
-    $('rateMarker').hidden = p.rate === null || !p.totalUnits;
+    $('rate').textContent =
+      !session.asrFailed && p.duration >= 1 && p.totalUnits > 0 ? p.rate : '—';
+    $('rateMarker').hidden = session.asrFailed || p.rate === null || !p.totalUnits;
     $('rateMarker').style.left = `${clamp(((p.rate || 0) / scale) * 100, 0, 99)}%`;
-    $('rateDetail').textContent = !p.duration
-      ? '等待第一段语音'
-      : !p.totalUnits
-        ? '尚未识别到有效语音'
-        : p.coverage < 0.85
-          ? '片段有缺失 · 暂停语速提醒'
-          : p.lag > 15 && live
-            ? `结果已延迟 ${Math.round(p.lag)} 秒 · 暂停提醒`
-            : `约 ${Math.round(p.duration)} 秒窗口 · ${live ? `${Math.round(p.lag)} 秒前` : '本轮最后结果'}`;
+    $('rateDetail').textContent = session.asrFailed
+      ? '字幕不可用 · 暂停语速判断'
+      : !p.duration
+        ? '等待第一段语音'
+        : !p.totalUnits
+          ? '尚未识别到有效语音'
+          : p.coverage < 0.85
+            ? '片段有缺失 · 暂停语速提醒'
+            : p.lag > 15 && live
+              ? `结果已延迟 ${Math.round(p.lag)} 秒 · 暂停提醒`
+              : `约 ${Math.round(p.duration)} 秒窗口 · ${live ? `${Math.round(p.lag)} 秒前` : '本轮最后结果'}`;
     $('cameraEmpty').hidden = camera.active;
     $('recalibrate').disabled = !camera.active;
     if (!camera.active) {
@@ -421,6 +458,10 @@ export function createRehearsalView({
           ? '检测继续进行，暂时不出现建议。'
           : '有可靠、持续的信号时，才会出现一条简短建议。';
   }
+  const captionResize = new ResizeObserver(drawOverlays);
+  captionResize.observe($('cameraVideo').closest('.stage'));
+  captionResize.observe($('liveCaptionText'));
+
   return {
     drawPose,
     drawOverlays,

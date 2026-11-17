@@ -5,7 +5,31 @@ import {
   smoothFaceBounds,
   projectFaceBounds,
   placeFaceCues,
+  placeCaption,
 } from '../../rehearsal/cue-position.mjs';
+
+test('captions use the opposite edge of a low face and dock when both edges are occupied', () => {
+  const options = { bounds: { x: 12, y: 65, width: 616, height: 345 }, width: 590, height: 73 };
+  const lowFace = { x: 220, y: 260, width: 200, height: 150 };
+  assert.equal(placeCaption(options).side, 'bottom');
+  assert.equal(placeCaption({ ...options, faces: [lowFace] }).side, 'top');
+  assert.equal(
+    placeCaption({ ...options, faces: [{ x: 50, y: 20, width: 540, height: 440 }] }).side,
+    'dock',
+  );
+  assert.equal(
+    placeCaption({ ...options, bounds: { ...options.bounds, height: 50 } }).side,
+    'dock',
+  );
+});
+
+test('caption placement avoids the latest face while its smoothed position is still higher', () => {
+  const options = { bounds: { x: 12, y: 65, width: 616, height: 345 }, width: 590, height: 73 };
+  const previousFace = { x: 220, y: 155, width: 200, height: 150 };
+  const observedFace = { ...previousFace, y: 220 };
+  assert.equal(placeCaption({ ...options, faces: [previousFace] }).side, 'bottom');
+  assert.equal(placeCaption({ ...options, faces: [previousFace, observedFace] }).side, 'top');
+});
 
 test('face bounds ignore invalid points and map the complete box through mirrored contain geometry', () => {
   const face = faceBounds([

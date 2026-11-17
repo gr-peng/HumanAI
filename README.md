@@ -10,7 +10,7 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 
 通过麦克风和摄像头分析演讲过程，在页面上提供字幕、声音建议和画面提示：
 
-- 增量字幕、语速与音高变化反馈，以及疑似重复、犹豫和重说标记。
+- 英文流式字幕、语速与音高变化反馈，以及疑似重复、犹豫和重说标记。实时首版面向英文演讲，包括非母语英语；录后语言能力独立。
 - 可选讲稿辅助，提示识别文本与讲稿不同的位置。
 - 身体晃动、歪头提醒，以及可选的微笑提示。
 - 可调整的目标语速、提醒间隔和功能开关；支持导出字幕、指标及用户反馈，供练习后回顾。
@@ -31,7 +31,7 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 
 工作台提供实验性的短句配音与口型修复：选取 2–12 秒片段，输入修改后的句子，试听配音，确认后生成口型并拼回原片。该功能需要配置云端账户、授权音色和费用信息；真实服务的完整流程与生成质量仍需进一步验证。
 
-基础排练和本地修复不需要云端密钥。默认情况下，排练在浏览器中分析，录后素材交给本机服务处理。可选的 Web Speech 字幕可能使用浏览器的在线服务；云端短句修复会在用户确认后发送相应文本、音频或视频片段。
+基础排练和本地修复不需要云端密钥。默认情况下，排练由浏览器采集音视频，英文字幕在本机 Python 服务识别，身体和面部在浏览器分析；录后素材交给独立的本机处理流程。可选的 Web Speech 字幕可能使用浏览器的在线服务；云端短句修复会在用户确认后发送相应文本、音频或视频片段。
 
 ## 技术实现
 
@@ -39,6 +39,7 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 | -------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
 | 浏览器界面     | 原生 HTML、CSS、JavaScript ES Modules                           | 页面交互、媒体采集、提示与结果展示，无需前端构建步骤         |
 | 本地服务       | Node.js                                                         | 提供页面、管理录后任务、调用 Python 处理器和云端服务         |
+| 实时英文字幕   | sherpa-onnx 英文流式 Zipformer（CPU）                            | 常驻本机识别服务，逐块收音、字幕修订与语段结束确认           |
 | 基础语音识别   | Whisper tiny multilingual Q8、Transformers.js、ONNX Runtime Web | 在浏览器中通过 WASM 生成转写文本                             |
 | 姿态与面部动作 | MediaPipe Pose Landmarker Lite、Face Landmarker                 | 提取身体关键点和微笑相关系数，为规则反馈提供输入             |
 | 可选增强识别   | faster-whisper small（CPU INT8）、Silero VAD                    | 为录后处理提供转写、词时间戳和语音活动区间，目前主要面向英文 |
@@ -47,11 +48,9 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 
 ## 安装与运行
 
-需要准备 Git、Node.js 20+、Python 3.11 或 3.12，以及 Chrome 或 Edge 浏览器。录后修复还需要 FFmpeg 和 FFprobe。以下命令以 **Windows PowerShell 和 conda** 为例；也可以使用 Python 的 `venv` 管理环境。
+需要准备 Git、Node.js 20+、Python 3.11 或 3.12，以及 Chrome 或 Edge 浏览器。录后修复还需要 FFmpeg 和 FFprobe。以下命令以 **Windows PowerShell 和 conda** 为例。
 
 ### 1. 获取项目并创建环境
-
-先安装 Miniconda 或 Anaconda，再执行：
 
 ```powershell
 git clone https://github.com/gr-peng/HumanAI.git
@@ -61,7 +60,7 @@ conda activate humanAI
 python -m pip install -r requirements.txt
 ```
 
-`humanAI` 是示例环境名，可以按需更换。如果已经有合适的 Python 环境，激活它后安装依赖即可。下面的命令都在仓库根目录执行。
+`humanAI` 是示例环境名，可以按需更换。`pip install` 会安装本地媒体处理和实时英文字幕所需的 Python 依赖。根目录的 `requirements.txt` 包含实时字幕依赖清单，统一保留其固定版本；模型文件在下一步单独下载。下面的命令都在仓库根目录执行。
 
 ### 2. 下载模型与浏览器推理库
 
@@ -69,7 +68,15 @@ python -m pip install -r requirements.txt
 python stagecue/setup_models.py
 ```
 
-安装器会联网下载资源到 `stagecue/models/` 和 `stagecue/vendor/`，并校验文件完整性。再次运行时会复用校验通过的文件。模型无需由每位协作者手动整理，也不需要提交到 Git。
+安装器会联网下载资源到 `stagecue/models/` 和 `stagecue/vendor/`，并校验文件完整性。再次运行时会复用校验通过的文件。
+
+在同一个 `humanAI` 环境下载实时英文字幕模型：
+
+```powershell
+python stagecue/rehearsal/asr/setup_models.py --engine zipformer
+```
+
+该命令同时准备 Zipformer 和英文大小写显示模型，资源单独保存在 `stagecue/models/rehearsal/`；已有文件会复用。大小写模型使用已有 sherpa-onnx 运行时，无需额外安装依赖。`small.en` 是评测用对照，可通过同一下载器的 `--engine small.en` 下载，不参与默认运行。默认 Zipformer 不要求 GPU。
 
 ### 3. 配置媒体工具
 
@@ -109,6 +116,10 @@ node stagecue/server.mjs
 
 首次使用可以先打开模型自检页。排练时按浏览器提示允许摄像头和麦克风访问；停止练习后会释放设备。结束使用时，在服务终端按 `Ctrl+C` 停止服务。
 
+实时页面默认选择“本机英文流式字幕”，开始前显示模型加载／就绪状态。临时文字会修订，下划线表示当前稳定前缀，语段结束后转为最终字幕。
+
+字幕显示会恢复英文大小写，原始转写仍保留。视频内只显示最新两行，连续讲话时也会滚动更新；有可靠人脸位置时避开人脸，极端近景没有空位则移到紧邻画面下方。下方字幕记录始终保留全文。
+
 也可以用 `npm start` 启动，或在 Windows 终端运行 `stagecue/start-stagecue.cmd`。这些命令不要求安装 npm 开发依赖，也不会自动激活 Python 环境。如果端口被占用，可在启动前设置 `$env:STAGECUE_PORT = '8794'`，然后访问相应端口。
 
 ### 可选：增强录后语音识别
@@ -129,7 +140,7 @@ python stagecue/setup_local_speech.py
 HumanAI/
 ├── README.md
 ├── package.json / package-lock.json    开发依赖、格式化和测试命令
-├── requirements.txt                   本地媒体处理依赖
+├── requirements.txt                   Python 依赖（媒体处理与实时字幕）
 ├── requirements-dev.txt               Python 格式化工具
 ├── .prettierrc.json / .gitattributes   格式和换行约定
 ├── tools/
@@ -273,7 +284,6 @@ Remove-Item Env:STAGECUE_SKIP_ASR
 
 ## 后续方向
 
-- 改善字幕延迟和中英文识别准确率，让语速、讲稿辅助和口误候选更可靠。
 - 提高姿态、歪头和面部提示的稳定性，提供更直观的检测结果与反馈依据。
 - 结合演讲内容和用户目标，探索语义重音、表达意图、手势和视觉注意力分析。
 - 完善练习复盘与个性化建议，通过用户研究评估误报、打扰程度和建议接受度。

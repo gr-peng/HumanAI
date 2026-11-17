@@ -50,6 +50,30 @@ const overlap = (a, b) =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
+// Captions prefer the bottom. If neither edge has room around the face, use the
+// adjacent dock rather than covering a close-up. Coordinates stay in stage CSS pixels.
+export function placeCaption({ bounds, width, height, faces = [] }) {
+  if (height > bounds.height) return { side: 'dock' };
+  const x = bounds.x + (bounds.width - width) / 2;
+  for (const [side, y] of [
+    ['bottom', bounds.y + bounds.height - height],
+    ['top', bounds.y],
+  ]) {
+    const box = { x, y, width, height, side };
+    const clear = faces.filter(Boolean).every(
+      (face) =>
+        !overlap(box, {
+          x: face.x - 8,
+          y: face.y - 8,
+          width: face.width + 16,
+          height: face.height + 16,
+        }),
+    );
+    if (clear) return box;
+  }
+  return { side: 'dock' };
+}
+
 // Bounds already exclude the header, subtitles and bottom controls. Keep the
 // previous side while it fits, then try the opposite side and above/below.
 export function placeFaceCues({ face, bounds, width, height, previousSide, obstacles = [] }) {
