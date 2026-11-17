@@ -21,7 +21,37 @@ const settings = {
   maxRate: 160,
   unit: '词/分',
 };
-const fast = { rate: 200, reliable: true, duration: 12, totalUnits: 40, coverage: 1, lag: 0 };
+const fast = {
+  rate: 200,
+  reliable: true,
+  canCue: true,
+  canStart: true,
+  duration: 8,
+  totalUnits: 40,
+  coverage: 1,
+  lag: 0,
+  age: 0.2,
+  windowStart: 0,
+  end: 8,
+  fast: {
+    rate: 200,
+    tailRate: 200,
+    reliable: true,
+    canCue: true,
+    canStart: true,
+    wordCount: 16,
+    evidenceState: 'fresh',
+    updateAge: 0.2,
+    duration: 4,
+    windowStart: 4,
+    end: 8,
+    age: 0.2,
+  },
+};
+const freshFast = (end) => ({
+  ...fast,
+  fast: { ...fast.fast, end, windowStart: end - 4, wordCount: 16 + Math.floor(end * 4) },
+});
 function input() {
   const session = {
     phase: 'active',
@@ -60,10 +90,10 @@ test('policy explains stability waiting and persistent display without waiting f
     args = { settings, pace: fast, voiceActive: true };
   assert.deepEqual(policy.update({ ...args, now: 0 }), []);
   assert.equal(policy.decisions[0].status, 'waiting');
-  assert.match(policy.decisions[0].reason, /2 秒/);
-  assert.equal(policy.update({ ...args, now: 2 })[0].id, 'fast');
+  assert.match(policy.decisions[0].reason, /0\.75 秒|新.*稳定/);
+  assert.equal(policy.update({ ...args, now: 2, pace: freshFast(10) })[0].id, 'fast');
   assert.equal(policy.decisions[0].status, 'displayed');
-  assert.deepEqual(policy.update({ ...args, now: 3 }), []);
+  assert.deepEqual(policy.update({ ...args, now: 3, pace: freshFast(11) }), []);
   assert.equal(policy.decisions[0].status, 'displayed');
   policy.update({ ...args, now: 4, pace: null });
   assert.deepEqual(policy.decisions, []);
@@ -80,6 +110,7 @@ test('policy explains mute and snooze while different types become displayable t
   const events = policy.update({
     ...args,
     now: 40,
+    pace: freshFast(40),
     settings: { ...settings, timer: true, duration: 1 },
   });
   assert.deepEqual(events.map((cue) => cue.id).sort(), ['fast', 'time']);
@@ -114,7 +145,7 @@ test('diagnostics report simultaneous pace and body overlays and the common paus
     voiceActive: true,
   };
   args.session.policy.update({ ...policyInput, now: 8 });
-  args.session.policy.update({ ...policyInput, now: 10 });
+  args.session.policy.update({ ...policyInput, now: 10, pace: freshFast(10) });
   const rows = diagnosticSnapshot({
     ...args,
     overlays: { body: true, pace: true, card: null },
@@ -201,7 +232,7 @@ test('no acoustic or caption data is explained as insufficient, never as success
   args.pace = { rate: null, totalUnits: 0, duration: 0, coverage: 0, lag: 10, reliable: false };
   const rows = diagnosticSnapshot(args);
   assert.equal(rows.find((row) => row.id === 'pace').detection, 'collecting');
-  assert.match(rows.find((row) => row.id === 'pace').reason, /至少需要/);
+  assert.match(rows.find((row) => row.id === 'pace').reason, /等待足够.*稳定词/);
   assert.equal(rows.find((row) => row.id === 'voice').detection, 'collecting');
 });
 

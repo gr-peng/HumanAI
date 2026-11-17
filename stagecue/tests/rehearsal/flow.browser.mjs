@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 
-// Exercise the real page, tracker, scheduler and report. Only the external
-// SpeechRecognition and vocal-activity boundaries are scripted; capture uses
-// Chromium's fake device (its beeps are independent of Playwright's test clock).
+// Online fallback keeps captions and lifecycle/report behavior, but its result
+// arrival times cannot support word-timed pace. Capture uses Chromium's fake device.
 export async function runRehearsalFlow(context, base) {
   const page = await context.newPage();
   const errors = [];
@@ -25,16 +24,6 @@ export async function runRehearsalFlow(context, base) {
   try {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.evaluate(async () => {
-      const { AudioInput } = await import('/rehearsal/sensors.mjs');
-      const start = AudioInput.prototype.start;
-      AudioInput.prototype.start = async function (...args) {
-        await start.apply(this, args);
-        const onLevel = this.onLevel;
-        this.onLevel = (data) => onLevel({ ...data, voiceActive: this.active });
-        this.onLevel({ rms: 0.03 });
-      };
-    });
     await page.locator('#useCamera').uncheck();
     await page.locator('#captionProvider').selectOption('browser');
     await page.locator('#onlineSpeechConsent').check();
@@ -50,10 +39,10 @@ export async function runRehearsalFlow(context, base) {
 
     await page.clock.runFor(10000);
     assert.equal(await page.locator('#rate').textContent(), '—');
-    assert.equal(await page.locator('#rateDetail').textContent(), '等待第一段语音');
+    assert.match(await page.locator('#rateDetail').textContent(), /词|时间|备用|语速/);
     assert.equal(await page.locator('#history li').count(), 0);
 
-    // Forty words over ten seconds: 240 words/minute, above the default 160.
+    // A long final transcript must not turn result-arrival timing into a pace estimate.
     const transcript =
       'Today our team presents a simple idea about helping people. ' +
       'Clear feedback can support practice and make speaking feel easier. ' +
@@ -68,36 +57,22 @@ export async function runRehearsalFlow(context, base) {
     assert.deepEqual(errors, [], 'valid captions must not interrupt the render loop');
     assert.equal(await page.locator('#liveCaptionText').textContent(), transcript);
     assert.equal(await page.locator('.transcript-line:not(.provisional)').count(), 1);
-    assert.equal(await page.locator('#rate').textContent(), '240');
-    assert.match(await page.locator('#rateDetail').textContent(), /10 秒窗口.*秒前/);
-    assert.match(await page.locator('#paceAdvice').textContent(), /当前偏快/);
+    assert.equal(await page.locator('#rate').textContent(), '—');
+    assert.equal(await page.locator('#paceCue').isHidden(), true);
     assert.equal(
       await page.locator('#history li').count(),
       0,
-      'reminders must wait for persistence',
+      'online fallback must not create pace reminders from arrival times',
     );
 
-    // A stable visual suggestion is shown during speech, without waiting for a pause.
-    for (let i = 0; i < 12 && !(await page.locator('#history li').count()); i++)
-      await page.clock.runFor(250);
-    assert.deepEqual(errors, []);
-    assert.equal(await page.locator('#history li').count(), 1);
-    assert.equal(await page.locator('#cueTitle').textContent(), 'Slow down ↓ · 稍慢一点');
-    assert.equal(await page.locator('#paceCue').textContent(), 'Slow down ↓');
-    assert.equal(await page.locator('#faceCues').getAttribute('data-placement'), 'fixed');
-    assert.match(await page.locator('#cueEvidence').textContent(), /240.*160/);
-    assert.equal(await page.locator('#cueCount').textContent(), '1 条提醒');
-    await page.getByRole('button', { name: '有帮助', exact: true }).click();
-
-    // A stale result is paused during rehearsal, but remains the final result
-    // during both finishing and finished. This exercises both uses of `live`.
+    // Unsupported timing remains unavailable in active, finishing and finished phases.
     await page.clock.runFor(16000);
-    assert.match(await page.locator('#rateDetail').textContent(), /结果已延迟.*暂停提醒/);
-    assert.equal(await page.locator('#history li').count(), 1);
+    assert.equal(await page.locator('#rate').textContent(), '—');
+    assert.equal(await page.locator('#history li').count(), 0);
     await page.locator('#stop').click();
     await page.clock.runFor(250);
     assert.equal(await page.locator('#sessionState').textContent(), '设备已关闭 · 整理中');
-    assert.match(await page.locator('#rateDetail').textContent(), /本轮最后结果/);
+    assert.equal(await page.locator('#rate').textContent(), '—');
     assert.deepEqual(errors, []);
     await page.evaluate(() => {
       if (!window.__rehearsalRecognition.stopped) throw new Error('recognition was not stopped');
@@ -105,11 +80,11 @@ export async function runRehearsalFlow(context, base) {
     });
     await page.locator('#review').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#sessionState').textContent(), '这一轮已完成');
-    assert.match(await page.locator('#rateDetail').textContent(), /本轮最后结果/);
+    assert.equal(await page.locator('#rate').textContent(), '—');
     const stats = await page.locator('#reviewStats strong').allTextContents();
     assert.equal(stats[0], await page.locator('#elapsed').textContent());
-    assert.equal(stats[1], '240');
-    assert.equal(stats[2], '1');
+    assert.equal(stats[1], '—');
+    assert.equal(stats[2], '0');
 
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#export').click();
@@ -118,18 +93,17 @@ export async function runRehearsalFlow(context, base) {
     const chunks = [];
     for await (const chunk of stream) chunks.push(chunk);
     const report = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    assert.equal(report.schema, 'stagecue-session-v2');
+    assert.equal(report.schema, 'stagecue-session-v4');
     assert.equal(report.segments.length, 1);
     assert.equal(report.segments[0].text, transcript);
     assert.equal(report.segments[0].valid, true);
     assert.equal(report.segments[0].start, 0);
     assert.equal(report.segments[0].end, 10);
-    assert.equal(report.cues.length, 1);
-    assert.equal(report.cues[0].id, 'fast');
-    assert.equal(report.cues[0].feedback, 'helpful');
-    assert.ok(report.cues[0].time >= 12 && report.cues[0].time <= 13.5);
+    assert.equal(report.segments[0].timingSource, 'browser-result-arrival');
+    assert.equal(report.cues.length, 0);
     assert.ok(report.durationSeconds > 26);
-    assert.ok(report.metrics.some((metric) => metric.rate === 240 && metric.rateCoverage === 1));
+    assert.ok(report.metrics.length > 0);
+    assert.ok(report.metrics.every((metric) => metric.rate === null));
     // Exported metric timestamps are rounded to tenths of a second.
     assert.ok(report.metrics.every((metric) => metric.time <= report.durationSeconds + 0.05));
     assert.ok(report.limitations.includes('No raw audio or video included'));
@@ -140,13 +114,13 @@ export async function runRehearsalFlow(context, base) {
     assert.ok(tracks.length > 0);
     assert.ok(tracks.every((state) => state === 'ended'));
     await page.clock.runFor(2000);
-    assert.equal(await page.locator('#history li').count(), 1);
+    assert.equal(await page.locator('#history li').count(), 0);
     assert.equal(await page.locator('#elapsed').textContent(), stats[0]);
     assert.deepEqual(errors, []);
     return [
-      'valid caption → pace rendering → scheduled reminder',
-      'stale result in active, finishing and finished phases',
-      'review, exported captions/cues/metrics/feedback and released capture tracks',
+      'online fallback captions remain available without unsupported pace estimates or reminders',
+      'unsupported word timing stays explicit in active, finishing and finished phases',
+      'review, v4 exported captions/metrics and released capture tracks',
     ];
   } finally {
     await page.close();

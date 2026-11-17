@@ -146,6 +146,7 @@ class ResultSession:
                 "text": text,
                 "displayText": text,
                 "stableText": stable_text,
+                "stableWordCount": stable_count,
                 "words": words,
                 "audioEnd": self.audio_end,
                 "inferenceMs": inference_ms,

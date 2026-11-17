@@ -15,9 +15,33 @@ const settings = {
   cooldown: 20,
   unit: '词/分',
 };
-const fast = { reliable: true, rate: 200, duration: 12 };
-const slow = { ...fast, rate: 90 };
-const normal = { ...fast, rate: 140 };
+const metric = (rate) => ({
+  reliable: true,
+  canCue: true,
+  canStart: true,
+  rate,
+  duration: 8,
+  windowStart: 0,
+  end: 8,
+  age: 0.2,
+  fast: {
+    reliable: true,
+    canCue: true,
+    canStart: true,
+    wordCount: 16,
+    evidenceState: 'fresh',
+    updateAge: 0.2,
+    rate,
+    tailRate: rate,
+    duration: 4,
+    windowStart: 4,
+    end: 8,
+    age: 0.2,
+  },
+});
+const fast = metric(200);
+const slow = metric(90);
+const normal = metric(140);
 const face = { status: 'active', remind: true, smile: 0.1 };
 const head = {
   id: 'head',
@@ -27,17 +51,33 @@ const head = {
   evidence: '已持续 2 秒',
 };
 const ids = (cues) => cues.map((cue) => cue.id).sort();
-const update = (policy, now, overrides = {}) =>
-  policy.update({ pace: fast, voiceActive: true, settings, ...overrides, now });
+const update = (policy, now, overrides = {}) => {
+  const value = overrides.pace === undefined ? fast : overrides.pace;
+  // These policy fixtures model a stream that supplies fresh evidence on each
+  // call. Dedicated tests below keep the evidence fixed to check timer-only UI
+  // refreshes and cancelled candidates.
+  const pace = value?.fast
+    ? {
+        ...value,
+        fast: {
+          ...value.fast,
+          end: now,
+          windowStart: now - value.fast.duration,
+          wordCount: 16 + Math.floor(now * 4),
+        },
+      }
+    : value;
+  return policy.update({ voiceActive: true, settings, ...overrides, pace, now });
+};
 
-test('a visual pace cue appears after two seconds while speech continues and stays without repeated history', () => {
+test('a local fast cue needs a short confirmation with new evidence and stays without repeated history', () => {
   const policy = new CuePolicy();
   assert.deepEqual(update(policy, 0), []);
-  assert.deepEqual(update(policy, 1.99), []);
+  assert.deepEqual(update(policy, 0.74), []);
   assert.deepEqual(policy.active, []);
-  const events = update(policy, 2);
+  const events = update(policy, 0.75);
   assert.deepEqual(ids(events), ['fast']);
-  assert.equal(events[0].time, 2);
+  assert.equal(events[0].time, 0.75);
   assert.equal(events[0].feedback, null);
   assert.deepEqual(ids(policy.active), ['fast']);
   for (const now of [3, 10, 25, 60]) {
@@ -53,23 +93,26 @@ test('brief excursions do not accumulate, and switching pace direction removes t
   update(policy, 0);
   update(policy, 1, { pace: normal });
   update(policy, 1.5);
-  assert.deepEqual(update(policy, 3), []);
+  assert.deepEqual(update(policy, 2), []);
   assert.deepEqual(policy.active, []);
-  assert.deepEqual(ids(update(policy, 3.5)), ['fast']);
+  assert.deepEqual(ids(update(policy, 2.25)), ['fast']);
   update(policy, 4, { pace: slow });
   assert.deepEqual(policy.active, [], 'fast must disappear while a new slow candidate settles');
   assert.deepEqual(ids(update(policy, 6, { pace: slow })), ['slow']);
   assert.deepEqual(ids(policy.active), ['slow']);
 });
 
-test('an established slow candidate survives a short pause but expires after three seconds without speech', () => {
+test('a pending slow cue waits for speech, then displayed advice survives a short pause', () => {
   const policy = new CuePolicy();
   update(policy, 0, { pace: slow });
   update(policy, 1, { pace: slow });
-  assert.deepEqual(ids(update(policy, 2, { pace: slow, voiceActive: false })), ['slow']);
-  update(policy, 4, { pace: slow, voiceActive: false });
+  assert.deepEqual(update(policy, 2, { pace: slow, voiceActive: false }), []);
+  assert.deepEqual(policy.active, []);
+  assert.equal(policy.decisions[0]?.status, 'waiting');
+  assert.deepEqual(ids(update(policy, 2.1, { pace: slow })), ['slow']);
+  update(policy, 5.1, { pace: slow, voiceActive: false });
   assert.deepEqual(ids(policy.active), ['slow']);
-  update(policy, 4.01, { pace: slow, voiceActive: false });
+  update(policy, 5.11, { pace: slow, voiceActive: false });
   assert.deepEqual(policy.active, []);
   update(policy, 8, { pace: slow, voiceActive: false });
   assert.deepEqual(policy.active, [], 'silence cannot establish another slow candidate');
@@ -96,9 +139,9 @@ test('silence never establishes pace advice, including a changed direction durin
 test('unreliable, missing and nonfinite pace values immediately withdraw advice and cannot start it', () => {
   for (const pace of [
     null,
-    { ...fast, reliable: false },
-    { ...fast, rate: NaN },
-    { ...fast, rate: Infinity },
+    { ...fast, reliable: false, fast: { ...fast.fast, reliable: false } },
+    metric(NaN),
+    metric(Infinity),
   ]) {
     const policy = new CuePolicy();
     update(policy, 0);
@@ -203,4 +246,175 @@ test('the time cue is shown for eight seconds once, while other current advice r
   assert.deepEqual(ids(policy.active), ['fast', 'smile']);
   assert.deepEqual(update(policy, 310, overrides), []);
   assert.deepEqual(ids(policy.active), ['fast', 'smile']);
+});
+
+test('pace uses separate entry and recovery thresholds to avoid boundary flicker', () => {
+  const policy = new CuePolicy();
+  for (const now of [0, 2, 4]) update(policy, now, { pace: metric(164) });
+  assert.deepEqual(policy.active, [], 'near-target variation does not enter a cue');
+  update(policy, 5, { pace: metric(168) });
+  update(policy, 7, { pace: metric(168) });
+  assert.deepEqual(ids(policy.active), ['fast']);
+  for (const [now, rate] of [
+    [8, 162],
+    [9, 159],
+    [10, 164],
+  ]) {
+    update(policy, now, { pace: metric(rate) });
+    assert.deepEqual(ids(policy.active), ['fast']);
+  }
+  update(policy, 11, { pace: metric(155) });
+  assert.deepEqual(policy.active, []);
+  update(policy, 12, { pace: metric(100) });
+  update(policy, 14, { pace: metric(100) });
+  assert.deepEqual(ids(policy.active), ['slow']);
+  update(policy, 15, { pace: metric(112) });
+  assert.deepEqual(ids(policy.active), ['slow']);
+  update(policy, 16, { pace: metric(115) });
+  assert.deepEqual(policy.active, []);
+});
+
+test('a valid numeric rate cannot bypass the pause-recovery evidence gate', () => {
+  const policy = new CuePolicy();
+  update(policy, 0, { pace: slow });
+  update(policy, 2, { pace: slow });
+  assert.deepEqual(ids(policy.active), ['slow']);
+  update(policy, 3, { pace: { ...slow, canCue: false, reason: 'resuming' } });
+  update(policy, 8, { pace: { ...slow, canCue: false, reason: 'resuming' } });
+  assert.deepEqual(policy.active, []);
+  update(policy, 9, { pace: { ...slow, canCue: true } });
+  assert.deepEqual(policy.active, []);
+  update(policy, 11, { pace: { ...slow, canCue: true } });
+  assert.deepEqual(ids(policy.active), ['slow']);
+});
+
+test('local fast evidence can warn while the eight-second metric is still collecting or resuming', () => {
+  for (const reason of ['collecting', 'resuming']) {
+    const policy = new CuePolicy();
+    const pace = { ...fast, reliable: false, canCue: false, reason, rate: null };
+    update(policy, 10, { pace });
+    update(policy, 10.75, { pace });
+    assert.deepEqual(ids(policy.active), ['fast']);
+    assert.match(policy.active[0].evidence, /200/);
+    assert.ok(!policy.active[0].evidence.includes('null'));
+  }
+});
+
+test('timer refreshes cannot turn one frozen fast observation into a reminder', () => {
+  const policy = new CuePolicy();
+  const pace = metric(220);
+  pace.fast.end = 10;
+  pace.fast.windowStart = 6;
+  const args = { settings, voiceActive: true, pace };
+  policy.update({ ...args, now: 10.2 });
+  for (const now of [10.5, 10.95, 11.2]) {
+    policy.update({ ...args, now });
+    assert.deepEqual(policy.active, []);
+    assert.equal(policy.decisions[0]?.status, 'waiting');
+  }
+  policy.update({
+    ...args,
+    now: 11.3,
+    pace: { ...pace, fast: { ...pace.fast, end: 10.5, wordCount: 17 } },
+  });
+  assert.deepEqual(
+    policy.active,
+    [],
+    'a late update covering only half a second is not sustained evidence',
+  );
+  policy.update({
+    ...args,
+    now: 11.4,
+    pace: { ...pace, fast: { ...pace.fast, end: 10.75, wordCount: 18 } },
+  });
+  assert.deepEqual(ids(policy.active), ['fast']);
+});
+
+test('a recovered recent tail cancels a pending fast cue even while the four-second mean is high', () => {
+  const policy = new CuePolicy();
+  update(policy, 10);
+  const recovered = { ...fast, fast: { ...fast.fast, tailRate: 140 } };
+  for (const now of [10.75, 11, 12]) {
+    update(policy, now, { pace: recovered });
+    assert.deepEqual(policy.active, [], 'the completed fast passage must not produce a late cue');
+  }
+  update(policy, 13);
+  update(policy, 13.75);
+  assert.deepEqual(
+    ids(policy.active),
+    ['fast'],
+    'a later independent acceleration is still eligible',
+  );
+  update(policy, 14, { pace: recovered });
+  assert.deepEqual(policy.active, [], 'recovery also withdraws an already visible cue');
+});
+
+test('an unshown fast candidate cannot first appear during a breath', () => {
+  const policy = new CuePolicy();
+  update(policy, 10);
+  update(policy, 10.75, { voiceActive: false });
+  assert.deepEqual(policy.active, []);
+});
+
+test('invalid or expired local evidence cannot fall back to a high eight-second mean', () => {
+  for (const recent of [
+    undefined,
+    { ...fast.fast, reliable: false, reason: 'unstable' },
+    { ...fast.fast, canCue: false, reason: 'gap' },
+    { ...fast.fast, tailRate: NaN },
+  ]) {
+    const policy = new CuePolicy();
+    const pace = { ...fast, fast: recent };
+    update(policy, 10, { pace });
+    update(policy, 12, { pace });
+    assert.deepEqual(policy.active, []);
+  }
+});
+
+test('an unshown fast candidate must keep meeting the entry threshold', () => {
+  const policy = new CuePolicy();
+  update(policy, 10, { pace: metric(170) });
+  update(policy, 10.75, { pace: metric(160) });
+  assert.deepEqual(policy.active, [], 'exit hysteresis applies only after a cue has been shown');
+  update(policy, 11, { pace: metric(170) });
+  update(policy, 11.5, { pace: metric(170) });
+  assert.deepEqual(policy.active, []);
+  update(policy, 11.75, { pace: metric(170) });
+  assert.deepEqual(ids(policy.active), ['fast']);
+});
+
+test('the held voice-active UI flag cannot first show a fast cue after raw audio becomes silent', () => {
+  const policy = new CuePolicy();
+  update(policy, 10);
+  const silence = { ...fast, fast: { ...fast.fast, canStart: false } };
+  update(policy, 10.75, { pace: silence, voiceActive: true });
+  assert.deepEqual(
+    policy.active,
+    [],
+    'the 0.4-second voice-active hold is not new speech evidence',
+  );
+  update(policy, 11);
+  assert.deepEqual(ids(policy.active), ['fast']);
+  update(policy, 11.1, { pace: silence, voiceActive: true });
+  assert.deepEqual(
+    ids(policy.active),
+    ['fast'],
+    'a brief breath still preserves already displayed advice',
+  );
+});
+
+test('raw silence also vetoes first display of a slow cue while its candidate is retained', () => {
+  const policy = new CuePolicy();
+  update(policy, 10, { pace: slow });
+  update(policy, 12, { pace: { ...slow, canStart: false }, voiceActive: true });
+  assert.deepEqual(policy.active, []);
+  assert.equal(policy.decisions[0]?.status, 'waiting');
+  update(policy, 12.2, { pace: slow, voiceActive: true });
+  assert.deepEqual(ids(policy.active), ['slow']);
+  update(policy, 12.3, { pace: { ...slow, canStart: false }, voiceActive: false });
+  assert.deepEqual(
+    ids(policy.active),
+    ['slow'],
+    'already displayed advice keeps the existing brief-pause behavior',
+  );
 });

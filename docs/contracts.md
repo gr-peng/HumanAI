@@ -40,15 +40,17 @@
 
 `diagnostics.mjs` 将观测、现有规则和实际显示状态组合为模块快照。历史每秒采样一次并追加状态变化，最多 3,600 条，超出部分记入 `droppedSamples`。`history[].time`、模块的 `inputTimeSeconds` 及 `measurements.resultTimeSeconds` 使用本轮会话秒数；`resultAgeMs` 和 `inferenceMs` 使用毫秒。视觉结果年龄超过一秒时清除诊断轮廓并标记过期。
 
-“导出诊断记录”使用独立的 `stagecue-diagnostics-v1`，包含 `startedAt`、`durationSeconds`、`settings`、`timebase`、`history`、`failures`、`droppedSamples` 和 `limitations`。`failures` 保存最近 100 条 `{time, kind, message}`，在错误发生时立即记录，避免启动失败或自动结束的设备清理抹去故障原因。导出不含音视频、关键点坐标或字幕正文。原有 `stagecue-session-v2` 练习报告的字段保持不变。重新开始一轮会清空诊断、视觉缓存和声音活动状态；暂停或延后提醒不会暂停观测。
+“导出诊断记录”使用独立的 `stagecue-diagnostics-v1`，包含 `startedAt`、`durationSeconds`、`settings`、`timebase`、`history`、`failures`、`droppedSamples` 和 `limitations`。`failures` 保存最近 100 条 `{time, kind, message}`，在错误发生时立即记录，避免启动失败或自动结束的设备清理抹去故障原因。导出不含音视频、关键点坐标或字幕正文。练习报告使用下述 `stagecue-session-v4`，与诊断导出独立。重新开始一轮会清空诊断、视觉缓存和声音活动状态；暂停或延后提醒不会暂停观测。
 
 ## 实时当前提示与提醒历史
 
 `rehearsal/cues.mjs` 的私有策略入口为 `CuePolicy.update(input)`：返回本次新增的历史事件数组，`policy.active` 保存当前有效提示，`policy.decisions` 供诊断解释。应用、自检和规则基线工具使用同一入口。每个 `type` 至多一条，不同类型可并存；`pace` 的 fast/slow、`posture` 的 sway/lean 互斥。`smile` 是可选嘴角动作建议，不是情绪分类。
 
-普通候选稳定约 2 秒即可显示，不等待讲话停顿；head/smile 已在各自分析中完成持续性判断，不再追加等待。语速方向只能在正在讲话时建立，短暂停顿最多保留该方向 3 秒，恢复目标范围、失效或过期即撤下。Face 的低微笑计时约 2 秒，缺少脸点或观测中断超过一秒后重新计时。
+普通候选稳定约 2 秒即可显示，不等待讲话停顿；head/smile 已在各自分析中完成持续性判断，不再追加等待。偏快候选独立使用近期稳定词的局部语速，超过目标上限5词/分且末尾节奏仍偏快时进入，候选持续约0.75秒、有效稳定词数增加、稳定证据末端向前推进至少0.75秒，且当前原始RMS仍在发声时才首次显示；新稳定证据恢复到上限减5词/分或证据硬过期时退出。批次之间等待新词保留现有候选累计时间，已显示提醒也随有效旧证据保持，不因每次回调重置，不新增展示时长保底。偏慢候选使用8秒统计，低于目标下限5词/分且持续2秒、当前原始RMS仍在发声时才首次显示，恢复到下限加5词/分时退出；改变目标范围后按新阈值判断。语速方向只能在正在讲话时建立，静音不建立新候选，失效或过期即撤下。长停顿（至少3秒）后的偏快提醒只使用恢复后的新稳定词；偏慢仍等8秒窗口移出该停顿且累计至少3秒RMS活动，避免旧静音稀释成偏慢。RMS门控不是精确VAD。Face 的低微笑计时约 2 秒，缺少脸点或观测中断超过一秒后重新计时。
 
-画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；重复间隔限制同一建议的新历史记录，不隐藏有效的持续提示，也不阻塞其他类型。计时提示每轮一次，显示 8 秒。`stagecue-session-v2` 的结构和秒数基准不变，`cues` 是去重后的已展示提醒记录，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启微笑目标。
+语速决策另含evidenceState，区分fresh、waiting-new-words、recovered、expired、unavailable；recovered只表示新证据未达偏快条件，不表示整体表现正常。常规status继续使用waiting/displayed/muted/snoozed/unmet/unavailable。诊断保存证据状态；终态解释不覆盖其他仍有效的慢速候选。
+
+画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；重复间隔限制同一建议的新历史记录，不隐藏有效的持续提示，也不阻塞其他类型。计时提示每轮一次，显示 8 秒。练习报告的 `cues` 仍是去重后的已展示提醒记录，时间仍为会话秒数，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启微笑目标。
 
 ## 实时英文流式识别
 
@@ -74,7 +76,7 @@
 {
   sessionId, resultId, revision,
   state: 'partial' | 'stable' | 'final',
-  start, end, audioEnd, text, displayText, stableText, words,
+  start, end, audioEnd, text, displayText, stableText, stableWordCount, words,
   inferenceMs, timingSource
 }
 ```
@@ -84,10 +86,25 @@
 - 稳定显示以前缀的原始字符长度切分displayText。视频内层最多两行并贴尾，resize同样更新；下方记录和导出不裁剪全文。字幕复用已有面部坐标投影，在底部/顶部避让，极端近景无空位时移到画面下方；未知或过期面部位置不视为已验证无碰撞。这些显示策略不触发ASR结束或额外提交语速片段。
 - 若大小写推理失败或改变了原文字母，本轮停止该显示处理并保留原文，事件附带`displayWarning`，页面明确提示。原始识别流继续，不把纯显示故障记作音频丢失；新一轮重新建立显示状态。真正的音频/识别错误仍按原失败流程处理。
 - `start/end/audioEnd` 均为会话秒数；`audioEnd` 是已收到的真实音频末尾。Zipformer endpoint 使用已消费的模型边界，保留尚未解码的音频，不把 HTTP 到达时刻当作词时间。
-- Zipformer 依靠自然停顿结束语段，不在连续讲话第 20 秒强制重置；无条件上限与页面的 30 分钟整轮上限一致，避免把单词的子词切到两个语段。连续无足够停顿时，稳定字幕继续更新，旧语速统计仍等待最终片段；此限制留给后续语速步骤处理。
+- Zipformer 依靠自然停顿结束语段，不在连续讲话第 20 秒强制重置；无条件上限与页面的 30 分钟整轮上限一致，避免把单词的子词切到两个语段。连续无足够停顿时，稳定字幕和语速仍逐步更新。
 - `partial` 用于尽早显示；`stable` 表示应用在连续输出中发现相同单词前缀（暂留最后一个词以容纳后续子词）；`final` 表示当前语段收束。稳定前缀仍可能修订，既不是置信度也不是永久不可修改的正确答案。
+- `stableWordCount` 为 `words` 中稳定前缀的长度：partial为0、stable大于0、final为全部词数。`stableText` 必须与此前缀按空格连接的文字一致（忽略大小写）。每个结果修订整体替换旧稳定词贡献，包括回撤；final替换同一条，不额外累加。已知词时间必须有限、有序且在 `[start,audioEnd]` 内；合法null时间不影响字幕显示，但相关语速窗口暂停判断。
 - `words` 是合并后的英文词。Zipformer 仅提供 token 起点估计，词记录为 `{text, start, end: null, timingSource: 'zipformer-token-start'}`；无可用起点时 `start` 也是 null。small.en 对照使用 `whisper-word-estimate` 起止时间。两者均非人工声学真值。
-- 浏览器适配器的 `valid: true` 仅表示处理成功。字幕内容仍须用户核对。旧 `PaceTracker` 只接受一次提交的非重叠最终片段；稳定词驱动的语速重做属于后续步骤。
+- 浏览器适配器的 `valid: true` 仅表示处理成功。字幕内容仍须用户核对。最终字幕归档与稳定词统计独立；字幕显示更新不改变原始单词或时间。
+
+## 实时英文语速
+
+`LocalSpeech.onProgress({audioOrigin,capturedEnd,processedEnd})` 使用会话秒数，分别给出麦克风起点、已采集音频末尾和服务已确认处理的音频末尾。feed及成功的audio/finish响应更新进度，即使没有新字幕也继续推进；取消代次拒绝旧进度。`processedEnd` 不承诺最后一个单词已稳定，不能当作精确词尾。`AudioInput.onLevel` 另带 `start/end/speechDetected`，为当前RMS块的采样时间和能量门控。
+
+`PaceTracker.update(event, receivedAt)` 保存各resultId的最新稳定前缀，receivedAt是浏览器回调到达时的会话秒数，不是词音频时间；`progress` 推进时间；`activity` 控制停顿与恢复；`invalidate` 记录音频缺口并撤销受影响未final结果的计数。`add(segment)` 只做最终字幕归档，不再驱动语速。
+
+当前窗口为8秒、趋势为30秒，按稳定词起点落在 `[windowStart,end)` 计数。边界比较使用1e-7秒的浮点容差（远小于16kHz的一个采样间隔），保持左闭右开，不补造词时间。窗末使用计词能够支持的音频边界：有可靠首个未稳定词起点时止于该起点（不计该词），否则止于最后稳定词起点（该锚点词不计入）；final可覆盖其真实音频结束位置。边界不超过已处理位置。起始不足全窗时从麦克风起点计算，分母包含区间内的静音和停顿，不是发声时长；尚待确认的尾部不作为零词区间。`age` 是当前/采集时间与统计窗末之差，`lag` 是音频处理积压，两者分开记录；页面明确显示结果落后时间，不能将旧区间当成此刻语速。
+
+8秒和30秒数值至少需要5秒和3个稳定计数词；音频缺口、相关词时间未知、处理落后超过1.5秒时不判断，持续讲话但稳定词时间落后超过2.5秒，或超过2.5秒没有真实新增稳定词到达时也暂停；单纯修订词时间不能刷新当前/趋势统计的有效性。已知前后词时间可限定null词可能影响的范围，但不会为该词填造时间。`snapshot.fast` 在最近最多4秒稳定词的不同起点中，选择满足至少6个起点且跨度至少2秒的最短后缀，按首尾起点间的半开区间计词，末尾锚点不计入分子；`tailRate` 检查最后3个间隔，抑制已经恢复正常后的旧快均值。该局部判断独立于8秒统计的可靠性与恢复门槛。音频证据年龄age不超过1.5秒为fresh；1.5–3秒为waiting-new-words，仅保留已有偏快候选或显示，不新建候选或首次显示。两种状态均要求距最近新增稳定词到达的updateAge不超过1.5秒；音频年龄超过3秒或updateAge超过1.5秒为expired，缺口、无可靠时间或错误为unavailable，均清除旧候选。8秒/30秒统计保留自身质量门槛，不能用该批间保留规则伪造当前数值。`wordCount` 是恢复讲话后有效稳定词的总数，用于确认新增词；只有稳定词数超过该结果此前最大前缀且稳定末端推进时，才刷新新增词到达时间；重复回调、时间修订、回撤后恢复同一前缀及音频ACK都不能刷新。`canStart` 要求fresh证据与当前原始RMS发声状态，阻止应用层短时保持的voiceActive在实际静音时启动偏快提醒；已显示提醒的短停顿保持规则不变。它也是包含区间内停顿的估计，不是精确发声速度；稳定与数据完整均不代表ASR识别正确。
+
+计词由实时私有 `countPaceWords` 定义：撇号词一个，整体缩写如AIAA/U.S.一个，带千分位和小数的数字一个，连字符分词，重复和um/uh保留。数字只按识别写法计数，不猜读法；子词token数量不直接计入。共享 `countUnits` 和录后计数/调速不变。tiny及在线备用没有可靠逐词音频时间，仍保留字幕但不提供该实时语速与整轮平均。
+
+`snapshot` 区分 `reliable`（是否有足够计时/计数依据）、`canCue`（是否允许提醒）、`reason`，并返回同口径趋势。静音不建立新提示；数据可用不表示ASR正确。`summary` 从麦克风起点到最后已采集音频计算含停顿平均，缺口或未处理尾音不能被删去后标为完整平均。
 
 ## 共享语音 worker
 
@@ -163,23 +180,26 @@
 
 共享模型工厂只负责资源加载与实例创建。实例归调用者所有，由各自会话关闭；实时和录后传入的阈值、抽样频率、运行模式仍由各业务模块决定。
 
-## 实时复盘 JSON：`stagecue-session-v2`
+## 实时复盘 JSON：`stagecue-session-v4`
 
 由 [rehearsal/session.mjs](../stagecue/rehearsal/session.mjs) 的 `sessionReport` 生成：
 
 | 字段                                       | 内容                                                                          |
 | ------------------------------------------ | ----------------------------------------------------------------------------- |
-| `schema`                                   | 固定为 `stagecue-session-v2`                                                  |
+| `schema`                                   | 固定为 `stagecue-session-v4`；v3窗末为处理进度，v4窗末为计词支持边界，不能混用；旧v2仍是片段比例语速 |
 | `startedAt`、`durationSeconds`、`language` | 会话起始 ISO 时间、时长秒数、统计语言                                         |
 | `settings`                                 | 带 `time` 的设置变更历史                                                      |
-| `segments`                                 | `PaceTracker` 接受的最终片段，含统计用 `units`；不包含临时快照                |
-| `captions`                                 | 新增字段：本机流式路径各 resultId 的最新快照，含单词与时间来源；失败后可能保留非 final 快照。旧报告无此字段、其他路径为空数组；不代替 `segments` 计数 |
+| `segments`                                 | 最终字幕片段，含实时计词规则的 `units`；不包含临时快照，不作为窗口分摊依据 |
+| `captions`                                 | 本机流式路径各resultId的最新完整快照，含稳定词数与时间来源；失败后可能保留非final快照，仅留作核对，失效语段不计入语速。其他路径为空数组 |
 | `cues`                                     | 已展示的提醒及 `time`、`feedback` 等现有字段                                  |
 | `issues`                                   | 文本候选、文字偏移、片段级 `time/endTime`、用户反馈；片段时间不是精确词时间戳 |
-| `metrics`                                  | 约每秒一次的 `time/rate/rateCoverage/pose`；不可用指标保留为 `null`           |
+| `metrics`                                  | 约每秒记录 `time/rate/rateCoverage/rateReason/rateWindowStart/rateWindowEnd/rateAge/processingLag/canCue/canStart`、`trendRate/trendCoverage/trendReason/trendWindowStart/trendWindowEnd/trendAge`、`fast` 和 `pose`；不可用rate/trendRate为null，趋势图在此断开 |
+| `pace`                                     | `unit/measure/counting/currentWindowSeconds/trendWindowSeconds/windowEnd/fastWindowSeconds/summary`；`windowEnd=count-supported-audio-boundary`，注明英文书写词规则、含停顿口径及整轮可用性 |
 | `limitations`                              | 当前四条能力限制说明                                                          |
 
-`metrics[].pose` 当前仅为 `{range, sway, upperOnly}` 或 `null`。报告没有原始音视频、面部网格、长期用户档案或 LLM 总结。用户对候选/提醒的反馈只被记录，不在后台训练模型。
+`metrics[].fast` 保存局部判断的 `rate/tailRate/units/wordCount/duration/windowStart/end/age/updateAge/lag/coverage/evidenceState/reliable/reason/canCue/canStart`，不可用rate为null；`canCue` 对当前窗口表示慢速提醒许可，局部偏快许可为 `fast.canCue`；`canStart/fast.canStart` 分别记录两类提醒首次显示需要的原始RMS讲话门控，已显示后的短停顿保持独立。`metrics[].pose` 当前仅为 `{range, sway, upperOnly}` 或 `null`。报告没有原始音视频、面部网格、长期用户档案或 LLM 总结。用户对候选/提醒的反馈只被记录，不在后台训练模型。
+
+metrics保存当时实际可见估计，不用后来的final回写旧曲线；复盘趋势横轴使用trendWindowEnd对应的音频时间，不用回调/展示时刻代替证据时间；summary使用结束时最新有效稳定/最终词。`rateCoverage/trendCoverage` 是音频处理及缺口覆盖率，不是语音占比或识别正确率。报告升级只涉及实时业务，录后schema不变。
 
 ## 本地修复请求与分析
 

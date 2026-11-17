@@ -3,39 +3,28 @@ import assert from 'node:assert/strict';
 import { PaceTracker, PoseTracker, poseFeatures } from '../../rehearsal/tracking.mjs';
 const feature = (x) => ({ x, y: 0.3, width: 0.4, lean: 0, quality: 0.9, upperOnly: false });
 
-test('rate starts at microphone start; duplicate overlapping recognition cannot inflate counts', () => {
+test('final segment archive deduplicates and does not invent timed words for fallback captions', () => {
   const tracker = new PaceTracker();
   assert.ok(tracker.add({ start: 12, end: 20, text: Array(20).fill('word').join(' ') }));
   assert.equal(tracker.add({ start: 12, end: 20, text: 'duplicate' }), false);
   const p = tracker.snapshot(22);
-  assert.equal(p.rate, 150);
-  assert.equal(p.coverage, 1);
-  assert.equal(p.reliable, true);
-  assert.equal(p.totalUnits, 20);
+  assert.equal(p.rate, null);
+  assert.equal(p.reason, 'unsupported');
+  assert.equal(p.reliable, false);
+  assert.equal(tracker.segments[0].units, 20);
 });
 
-test('sliding window and late results cannot produce a live pace alert', () => {
-  const t = new PaceTracker();
-  for (let i = 0; i < 5; i++)
-    t.add({ start: i * 8, end: (i + 1) * 8, text: Array(20).fill('word').join(' ') });
-  assert.equal(t.snapshot(40).duration, 30);
-  assert.equal(t.snapshot(40).rate, 150);
-  assert.equal(t.snapshot(60).reliable, false);
-});
-
-test('dropped chunks reduce coverage rather than being treated as silence', () => {
-  const t = new PaceTracker();
-  t.add({ start: 0, end: 8, text: 'one two three four five six seven eight' });
-  t.add({ start: 8, end: 16, text: '', valid: false });
-  t.add({ start: 16, end: 24, text: 'one two three four five six seven eight' });
-  assert.equal(t.snapshot(24).coverage, 2 / 3);
-  assert.equal(t.snapshot(24).reliable, false);
-});
-
-test('no voice and insufficient data do not qualify for pace reminders', () => {
-  const t = new PaceTracker();
-  t.add({ start: 0, end: 8, text: '' });
-  assert.equal(t.snapshot(8).reliable, false);
+test('archive rejects partials, invalid intervals and a result ID repeated at another time', () => {
+  const tracker = new PaceTracker();
+  assert.equal(tracker.add({ start: 0, end: 4, state: 'stable', text: 'hello' }), false);
+  assert.equal(tracker.add({ start: NaN, end: 4, text: 'hello' }), false);
+  assert.equal(tracker.add({ start: 4, end: 4, text: 'hello' }), false);
+  assert.equal(
+    tracker.add({ start: 0, end: 4, resultId: 'one', text: "U.S. don't re-enter 1,234.5" }),
+    true,
+  );
+  assert.equal(tracker.segments[0].units, 5);
+  assert.equal(tracker.add({ start: 5, end: 8, resultId: 'one', text: 'duplicate' }), false);
 });
 
 test('pose requires visible shoulders; missing hips supports only upper-body tracking', () => {

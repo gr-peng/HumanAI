@@ -10,6 +10,10 @@ import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
 import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
 import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
 import { runRehearsalCaptionLayout } from '../stagecue/tests/rehearsal/caption-layout.browser.mjs';
+import {
+  runRehearsalPace,
+  runRehearsalBatchedPace,
+} from '../stagecue/tests/rehearsal/pace.browser.mjs';
 
 const rehearsalOnly = process.argv.includes('--rehearsal-only');
 const source = path.resolve(process.env.STAGECUE_SMOKE_ROOT || 'stagecue');
@@ -170,6 +174,10 @@ try {
     report.checks.push(...(await runRehearsalCaptionLayout(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalAudioClock(context, base)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalPace(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalBatchedPace(context, base, output)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

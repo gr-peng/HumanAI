@@ -36,25 +36,37 @@ export async function runRehearsalLocalSpeech(context, base) {
       abort() {}
     };
   });
-  const event = (data, revision, state, text, stableText = '') => {
+  const event = (data, revision, state, text, stableText = '', timed = true) => {
     const session = sessions.get(data.sessionId);
+    const audioEnd = session.audioOrigin + session.samples / 16000;
+    const words = text
+      .split(' ')
+      .filter(Boolean)
+      .map((text, index) => ({
+        text,
+        // Display-only long/casing fixtures have no measured word times. A short
+        // response never claims word positions beyond its actual received audio.
+        start:
+          timed && session.audioOrigin + index * 0.1 < audioEnd
+            ? session.audioOrigin + index * 0.1
+            : null,
+        end: null,
+        timingSource: 'zipformer-token-start',
+      }));
+    if (state === 'final') stableText = text;
     return {
       sessionId: data.sessionId,
       resultId: `${data.sessionId}:1`,
       revision,
       state,
       start: session.audioOrigin,
-      end: session.audioOrigin + session.samples / 16000,
-      audioEnd: session.audioOrigin + session.samples / 16000,
+      end: audioEnd,
+      audioEnd,
       text,
       stableText,
+      stableWordCount: stableText.trim() ? stableText.trim().split(/\s+/).length : 0,
       timingSource: 'zipformer-token-start',
-      words: text.split(' ').map((text, index) => ({
-        text,
-        start: session.audioOrigin + index * 0.1,
-        end: null,
-        timingSource: 'zipformer-token-start',
-      })),
+      words,
       inferenceMs: 5,
     };
   };
@@ -101,25 +113,30 @@ export async function runRehearsalLocalSpeech(context, base) {
                   index ? 'final' : 'stable',
                   longText + (index ? ' and the newest ending' : ''),
                   longText,
+                  false,
                 ),
-                words: [],
               },
             ]
           : mode === 'casing'
             ? [
                 {
-                  ...event(data, index + 1, index ? 'final' : 'stable', caseRaw, 'I USE NASA'),
+                  ...event(
+                    data,
+                    index + 1,
+                    index ? 'final' : 'stable',
+                    caseRaw,
+                    'I USE NASA',
+                    false,
+                  ),
                   displayText: casePrediction,
-                  words: [],
                 },
               ]
             : mode === 'display-error'
               ? [
                   {
-                    ...event(data, 1, 'final', 'I CAN STILL SPEAK'),
+                    ...event(data, 1, 'final', 'I CAN STILL SPEAK', '', false),
                     displayText: 'I CAN STILL SPEAK',
                     displayWarning: '大小写整理暂不可用，本轮保留识别原文。',
-                    words: [],
                   },
                 ]
               : mode === 'fresh'
@@ -131,7 +148,7 @@ export async function runRehearsalLocalSpeech(context, base) {
                     : index === 2
                       ? [
                           event(data, 1, 'partial', 'old version'),
-                          event(data, 2, 'stable', 'duplicate version'),
+                          event(data, 2, 'stable', 'duplicate version', 'duplicate'),
                         ]
                       : [event(data, 3, 'final', 'hello world today', 'hello world today')];
       return send({ sessionId: data.sessionId, events });
@@ -214,6 +231,7 @@ export async function runRehearsalLocalSpeech(context, base) {
     assert.equal(report.captions.length, 1);
     assert.equal(report.captions[0].revision, 3);
     assert.equal(report.captions[0].state, 'final');
+    assert.equal(report.captions[0].stableWordCount, 3);
     assert.equal(report.captions[0].text, 'hello world today');
     assert.equal(report.captions[0].timingSource, 'zipformer-token-start');
     assert.ok(report.captions[0].words.every((word) => word.end === null));

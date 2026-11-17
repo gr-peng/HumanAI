@@ -318,7 +318,13 @@ export class AudioInput {
     const rms = Math.sqrt(energy / samples.length);
     const speaking = rms > 0.012;
     if (speaking) this.lastVoice = this.now();
-    this.onLevel({ rms, voiceActive: this.now() - this.lastVoice < 0.4 });
+    this.onLevel({
+      rms,
+      voiceActive: this.now() - this.lastVoice < 0.4,
+      speechDetected: speaking,
+      start: this.audioOrigin + this.samplesSeen / this.context.sampleRate,
+      end: this.audioOrigin + (this.samplesSeen + samples.length) / this.context.sampleRate,
+    });
     this.chunks.push(samples);
     this.count += samples.length;
     this.samplesSeen += samples.length;

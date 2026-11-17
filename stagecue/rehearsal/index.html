@@ -156,7 +156,7 @@
           <div class="metrics">
             <article class="metric">
               <div class="metric-top">
-                <span>当前语速</span><span class="tiny-tag">近 30 秒</span>
+                <span>语速估计</span><span class="tiny-tag">8 秒窗口 · 含停顿</span>
               </div>
               <div class="metric-value">
                 <strong id="rate">—</strong><span id="rateUnit">词 / 分钟</span>
@@ -165,7 +165,8 @@
                 <div id="targetZone"></div>
                 <i id="rateMarker" hidden></i>
               </div>
-              <p id="rateDetail">等待第一段语音</p>
+              <p id="rateDetail">等待稳定英文单词</p>
+              <p id="rateTrend">30秒趋势：等待稳定英文单词</p>
             </article>
             <article class="metric">
               <div class="metric-top">
@@ -195,6 +196,13 @@
               <button id="export" class="secondary">导出练习记录 ↓</button>
             </div>
             <div id="reviewStats" class="review-stats"></div>
+            <figure id="reviewTrend" hidden>
+              <svg viewBox="0 0 600 124" role="img" aria-labelledby="reviewTrendLabel">
+                <path d="M8 12 V112 H592" fill="none" stroke="#b5c5ae" />
+                <path id="reviewTrendLine" fill="none" stroke="#527331" stroke-width="2" />
+              </svg>
+              <figcaption id="reviewTrendLabel"></figcaption>
+            </figure>
             <p id="reviewNote"></p>
           </section>
           <section class="transcript-panel">
@@ -389,14 +397,16 @@
         <li>使用 Chrome 或 Edge，允许本机页面访问摄像头和麦克风。</li>
         <li>保持镜头固定，肩部入镜；自然保持姿势 3 秒，完成基线校准。</li>
         <li>
-          连续说一段话。约每 1.2
-          秒采样进行本地临时识别，停顿后确认整句；显示延迟取决于本机推理速度。
+          使用本机英文流式字幕连续讲话。稳定单词逐步更新语速，不必等待整句结束；约需先积累 5
+          秒已确认音频。数据落后时间会显示在语速下方。
         </li>
         <li>只有偏离目标且信号可靠时才提醒；可暂停、延后或在足迹中标记误判。</li>
         <li>结束会立即关闭设备，随后等待最后一段识别。导出记录包含转写和指标，不含录音录像。</li>
       </ol>
       <p>
-        语速受转写错误影响。姿态反馈是基于肩部轨迹的几何规则，不是健康、自信或情绪评价。中文模式只统计汉字，不适合中英混讲。
+        语速以词/分钟估计，8秒统计和30秒趋势使用已确认的音频区间并包含停顿，不是纯发声速度。局部偏快提醒使用近期2–4秒的稳定词，依据显示在左侧，可能先于8秒平均发生变化。撇号词、整体缩写及数字各算一个；连字符分词，重复和
+        um/uh
+        照计。数字按识别写法计数，不推测读法。备用字幕缺少可靠词时间时暂停语速判断。转写错误仍会影响语速。姿态反馈是几何规则，不是健康、自信或情绪评价。
       </p>
       <button id="gotIt" class="primary">开始我的练习</button>
     </dialog>

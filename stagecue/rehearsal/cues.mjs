@@ -7,6 +7,7 @@ export class CuePolicy {
     this.lastNotified = new Map();
     this.lastVoiceAt = -Infinity;
     this.paceDirection = null;
+    this.paceTargets = '';
     this.sentTime = false;
     this.timerUntil = -Infinity;
     this.active = [];
@@ -27,10 +28,33 @@ export class CuePolicy {
   }) {
     const candidates = extraCandidates.filter((c) => settings[c.type]);
     if (voiceActive) this.lastVoiceAt = now;
+    const targets = `${settings.minRate}:${settings.maxRate}`;
+    if (targets !== this.paceTargets) this.paceDirection = null;
+    this.paceTargets = targets;
     let direction = null;
-    if (settings.pace && pace?.reliable && Number.isFinite(pace.rate)) {
-      direction =
-        pace.rate > settings.maxRate ? 'fast' : pace.rate < settings.minRate ? 'slow' : null;
+    const recent = pace?.fast;
+    const hadFast = this.episodes.has('fast');
+    const waitingForWords = recent?.evidenceState === 'waiting-new-words';
+    if (settings.pace) {
+      const fastShown = this.paceDirection === 'fast' && this.episodes.get('fast')?.shownAt != null;
+      const fastLimit = settings.maxRate + (fastShown ? -5 : 5);
+      if (
+        recent?.reliable &&
+        recent.canCue &&
+        (!waitingForWords || hadFast) &&
+        Number.isFinite(recent.rate) &&
+        Number.isFinite(recent.tailRate) &&
+        recent.rate > fastLimit &&
+        recent.tailRate > fastLimit
+      )
+        direction = 'fast';
+      else if (
+        pace?.reliable &&
+        pace.canCue !== false &&
+        Number.isFinite(pace.rate) &&
+        pace.rate < settings.minRate + (this.paceDirection === 'slow' ? 5 : -5)
+      )
+        direction = 'slow';
       // Silence cannot start a new judgement. Only keep a direction established
       // while speaking, briefly, so taking a breath does not cancel the advice.
       if (!voiceActive && (direction !== this.paceDirection || now - this.lastVoiceAt > 3))
@@ -39,12 +63,22 @@ export class CuePolicy {
     this.paceDirection = direction;
     if (direction) {
       const fast = direction === 'fast';
+      const metric = fast ? recent : pace;
+      const interval =
+        Number.isFinite(metric.windowStart) && Number.isFinite(metric.end)
+          ? `${metric.windowStart.toFixed(1)}–${metric.end.toFixed(1)} 秒片段`
+          : '已确认片段';
       candidates.push({
         id: direction,
         type: 'pace',
         priority: fast ? 3 : 2,
         title: fast ? 'Slow down ↓ · 稍慢一点' : 'Speed up ↑ · 稍快一点',
-        evidence: `近 ${Math.round(pace.duration)} 秒约 ${pace.rate} ${settings.unit}，${fast ? '高于目标上限' : '低于目标下限'} ${fast ? settings.maxRate : settings.minRate}。`,
+        evidenceStart: metric.windowStart,
+        evidenceEnd: metric.end,
+        evidenceAge: metric.age,
+        evidenceWordCount: fast ? recent.wordCount : null,
+        evidenceState: fast ? recent.evidenceState : 'fresh',
+        evidence: `${interval}，${metric.duration.toFixed(1)} 秒约 ${metric.rate} ${settings.unit}（含停顿，数据距当前 ${(metric.age ?? 0).toFixed(1)} 秒）。${fast ? `${waitingForWords ? '等待下一批稳定词，已有片段仍支持偏快' : '近期与末段节奏均偏快'}，参考上限 ${settings.maxRate}；恢复正常或证据过期后撤下` : `低于 ${settings.minRate - 5} 且持续 2 秒时提醒，回到 ${settings.minRate + 5} 以上撤下`}。`,
       });
     }
     if (settings.posture && pose?.valid && pose.calibrated) {
@@ -99,10 +133,26 @@ export class CuePolicy {
     const events = [];
     for (const c of selected) {
       if (!this.episodes.has(c.id))
-        this.episodes.set(c.id, { since: now, shownAt: null, reported: false });
+        this.episodes.set(c.id, {
+          since: now,
+          shownAt: null,
+          reported: false,
+          evidenceEnd: c.evidenceEnd,
+          evidenceWordCount: c.evidenceWordCount,
+        });
       const episode = this.episodes.get(c.id),
         ageSeconds = now - episode.since,
-        ready = ['timer', 'head', 'smile'].includes(c.type) || ageSeconds >= 2;
+        ready =
+          c.id === 'fast'
+            ? ageSeconds >= 0.75 &&
+              (episode.shownAt !== null ||
+                (voiceActive &&
+                  recent.canStart &&
+                  c.evidenceWordCount > episode.evidenceWordCount &&
+                  c.evidenceEnd - episode.evidenceEnd >= 0.75))
+            : ['timer', 'head', 'smile'].includes(c.type) ||
+              (ageSeconds >= 2 &&
+                (c.type !== 'pace' || episode.shownAt !== null || (voiceActive && pace.canStart)));
       const status = !enabled
         ? 'muted'
         : now < this.snoozedUntil
@@ -115,11 +165,23 @@ export class CuePolicy {
         type: c.type,
         ageSeconds,
         status,
+        evidence: c.evidence,
+        evidenceState: c.evidenceState,
         reason: {
           muted: '用户已暂停提醒',
           snoozed: '用户已延后提醒',
-          waiting: '候选需持续至少 2 秒',
-          displayed: '条件仍有效，持续显示；重复记录受提醒间隔限制',
+          waiting:
+            c.id === 'fast'
+              ? waitingForWords
+                ? '等待下一批稳定词，候选保留；尚不能首次显示'
+                : '近期偏快需持续 0.75 秒并获得新增稳定词'
+              : c.id === 'slow' && ageSeconds >= 2
+                ? '等待继续讲话，静音不首次显示提醒'
+                : '候选需持续至少 2 秒',
+          displayed:
+            c.id === 'fast' && waitingForWords
+              ? '等待下一批稳定词，已有偏快证据尚未过期'
+              : '条件仍有效，持续显示；重复记录受提醒间隔限制',
         }[status],
       });
       if (status !== 'displayed') continue;
@@ -137,6 +199,42 @@ export class CuePolicy {
         this.sentTime = true;
         this.timerUntil = now + 8;
       }
+    }
+    // Keep recovery and expiry visible to diagnostics even after their candidate
+    // has been removed. Waiting is not recovery, and cannot create an episode.
+    if (settings.pace && recent && !selected.some((candidate) => candidate.id === 'fast')) {
+      let evidenceState, status, reason;
+      if (recent.evidenceState === 'expired') {
+        evidenceState = 'expired';
+        status = 'unavailable';
+        reason = '偏快证据已过期，候选已清除；等待新的稳定词';
+      } else if (
+        recent.reliable &&
+        Number.isFinite(recent.rate) &&
+        Number.isFinite(recent.tailRate)
+      ) {
+        const belowEntry =
+          recent.rate <= settings.maxRate + 5 || recent.tailRate <= settings.maxRate + 5;
+        evidenceState = belowEntry ? 'recovered' : 'waiting-new-words';
+        status = belowEntry ? 'unmet' : 'waiting';
+        reason = belowEntry
+          ? '近期稳定词未达偏快条件，旧候选已取消'
+          : '等待新的稳定词，尚未建立偏快候选';
+      } else if (hadFast) {
+        evidenceState = 'unavailable';
+        status = 'unavailable';
+        reason = '偏快数据不足或输入中断，候选已清除';
+      }
+      if (evidenceState)
+        this.decisions.push({
+          id: 'fast',
+          type: 'pace',
+          status,
+          evidenceState,
+          ageSeconds: 0,
+          reason,
+          evidence: reason,
+        });
     }
     return events;
   }

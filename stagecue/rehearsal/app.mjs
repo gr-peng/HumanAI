@@ -1,5 +1,5 @@
 import { $, format, createRehearsalView } from './view.mjs';
-import { poseFeatures } from './tracking.mjs';
+import { poseFeatures, paceExplanation } from './tracking.mjs';
 import { clamp } from '../shared/math.mjs';
 import { PoseInput, AudioInput, deviceError } from './sensors.mjs';
 import { speechIssues } from '../shared/text.mjs';
@@ -158,7 +158,7 @@ function status(kind, state, text) {
     browserSpeech.cancel();
   if (kind === 'audio' && session.localMode) {
     if (state === 'error' && !audio.active) {
-      localSpeech.cancel();
+      cancelLocalSpeech();
       session.asrFailed = true;
       session.lateResultWarning = true;
     }
@@ -198,8 +198,10 @@ const audio = new AudioInput({
   onObservation: observeInput,
   onReady: markReady,
   onStatus: (s, t) => status('audio', s, t),
-  onLevel: ({ rms, voiceActive: speaking }) => {
+  onLevel: ({ rms, voiceActive: speaking, speechDetected, start, end }) => {
     session.voiceActive = speaking;
+    if (session.localMode && Number.isFinite(start) && Number.isFinite(end))
+      session.pace.activity({ start, end, voiceActive: speechDetected ?? speaking });
     const amount = clamp(rms * 15, 0, 1);
     $('micLamp').style.background = audio.active ? '#6a974d' : '#9aaa9f';
     [...$('levelBars').children].forEach((bar, i) => {
@@ -249,6 +251,7 @@ const localSpeech = new LocalSpeech({
       announce(event.displayWarning);
     }
     session.captionResults.set(event.resultId, event);
+    session.pace.update(event, now());
     if (event.state === 'final') acceptSegment(event);
     else showPartial(event);
   },
@@ -268,11 +271,23 @@ const localSpeech = new LocalSpeech({
     }
   },
   onObservation: (event) => observe(session.diagnostics, event, now()),
+  onProgress: (progress) => session.pace.progress(progress),
   onGap: (segment) => {
     session.lateResultWarning = true;
+    session.pace.invalidate(segment);
     if (segment.end > segment.start) acceptSegment(segment);
   },
 });
+function cancelLocalSpeech() {
+  // Cancelling capture cannot leave an unfinished stable prefix in the average.
+  const start = Math.max(session.committedEnd, session.pace.audioOrigin ?? 0);
+  const end = session.pace.capturedEnd;
+  if (end > start) {
+    session.pace.invalidate({ start, end });
+    session.lateResultWarning = true;
+  }
+  localSpeech.cancel();
+}
 const view = createRehearsalView({
   session,
   now,
@@ -349,16 +364,16 @@ function voiceFeedback(p, t, s) {
     extra = [];
   $('paceAdvice').textContent = !s.pace
     ? '本轮关闭'
-    : !p.reliable
-      ? '等待有效片段'
+    : !p.reliable || !p.canCue
+      ? paceExplanation(p)
       : p.rate > s.maxRate
-        ? '当前偏快'
+        ? '已确认区间偏快'
         : p.rate < s.minRate
-          ? '当前偏慢'
-          : '节奏在目标内';
+          ? '已确认区间偏慢'
+          : '已确认区间在目标内';
   $('paceEvidence').textContent = p.reliable
-    ? `约 ${p.rate} ${s.unit}；目标 ${s.minRate}–${s.maxRate}。`
-    : '已确认字幕分段更新，数据不足时不判断。';
+    ? `第 ${p.windowStart.toFixed(1)}–${p.end.toFixed(1)} 秒约 ${p.rate} ${s.unit}（含停顿），数据落后 ${p.age.toFixed(1)} 秒；目标 ${s.minRate}–${s.maxRate}。`
+    : paceExplanation(p);
   const flat =
     fresh &&
     session.voiceWindows.length >= 2 &&
@@ -485,7 +500,7 @@ async function start() {
     render(); // Capture startup failures before device cleanup replaces their states.
     camera.stop();
     audio.cancel();
-    localSpeech.cancel();
+    cancelLocalSpeech();
     setPhase('idle');
     $('emptyTitle').textContent = '设备尚未连接';
     $('emptyText').textContent = '查看连接状态中的原因，调整后再试一次。';
@@ -512,7 +527,7 @@ async function stop(message = '') {
   if (wasStarting) {
     browserSpeech.cancel();
     audio.cancel();
-    localSpeech.cancel();
+    cancelLocalSpeech();
     setPhase('finished');
     finishReview();
     return;
@@ -554,7 +569,15 @@ function render() {
     s = settings(),
     p = session.pace.snapshot(session.phase === 'finishing' ? session.endTime : t),
     live = ['starting', 'active'].includes(session.phase);
-  if (session.asrFailed) p.reliable = false;
+  if (p.reason === 'unsupported' && s.captionProvider === 'streaming')
+    p.reason = p.trendReason = 'collecting';
+  if (session.asrFailed) {
+    p.reliable = p.canCue = p.trendReliable = false;
+    p.reason = p.trendReason = 'error';
+    p.fast.reliable = p.fast.canCue = false;
+    p.fast.reason = 'error';
+    p.fast.evidenceState = 'unavailable';
+  }
   const extraCandidates = voiceFeedback(p, t, s);
   const needsFace = s.smile || s.showDetection || s.pace || !$('liveCaption').hidden;
   if (session.phase === 'active' && camera.active && needsFace && !session.faceFailed) face.start();
@@ -585,6 +608,20 @@ function render() {
         time: Math.round(t * 10) / 10,
         rate: p.reliable ? p.rate : null,
         rateCoverage: p.coverage,
+        rateReason: p.reason,
+        rateWindowStart: p.windowStart,
+        rateWindowEnd: p.end,
+        rateAge: p.age,
+        processingLag: p.lag,
+        canCue: p.canCue,
+        canStart: p.canStart,
+        trendRate: p.trendReliable ? p.trendRate : null,
+        trendCoverage: p.trendCoverage,
+        trendReason: p.trendReason,
+        trendWindowStart: p.trendWindowStart,
+        trendWindowEnd: p.trendEnd,
+        trendAge: p.trendAge,
+        fast: { ...p.fast, rate: p.fast.reliable ? p.fast.rate : null },
         pose: validPose?.calibrated
           ? { range: validPose.range, sway: validPose.sway, upperOnly: validPose.upperOnly }
           : null,
@@ -597,7 +634,27 @@ function render() {
   }
   session.currentCue = session.policy.active[0] || null;
   const paceCue = session.policy.active.find((cue) => cue.type === 'pace');
-  if (paceCue) $('paceAdvice').textContent = paceCue.title;
+  const paceWaiting = session.policy.decisions.find(
+    (decision) => decision.type === 'pace' && decision.status === 'waiting',
+  );
+  const paceEnded = session.policy.decisions.find(
+    (decision) =>
+      decision.type === 'pace' && ['recovered', 'expired'].includes(decision.evidenceState),
+  );
+  if (paceCue) {
+    $('paceAdvice').textContent = paceCue.title;
+    $('paceEvidence').textContent = paceCue.evidence;
+  } else if (paceWaiting) {
+    const waiting =
+      paceWaiting.evidenceState === 'waiting-new-words' ? '等待后续语音确认' : '正在确认';
+    $('paceAdvice').textContent =
+      `${paceWaiting.id === 'fast' ? '近期偏快' : '已确认区间偏慢'} · ${waiting}`;
+    $('paceEvidence').textContent = paceWaiting.evidence;
+  } else if (paceEnded) {
+    $('paceAdvice').textContent =
+      paceEnded.evidenceState === 'recovered' ? '近期未达偏快条件' : '近期语速依据已过期';
+    $('paceEvidence').textContent = paceEnded.evidence || paceEnded.reason;
+  }
   drawPose(session.lastPoints);
   drawOverlays();
   view.renderCueCard(t, live);
@@ -649,7 +706,7 @@ $('start').addEventListener('click', () =>
     camera.stop();
     browserSpeech.cancel();
     audio.cancel();
-    localSpeech.cancel();
+    cancelLocalSpeech();
     setPhase('idle');
     announce(error.message);
   }),
@@ -774,7 +831,7 @@ addEventListener('pagehide', () => {
   camera.stop();
   browserSpeech.cancel();
   audio.cancel();
-  localSpeech.cancel();
+  cancelLocalSpeech();
 });
 setInterval(render, 250);
 render();
