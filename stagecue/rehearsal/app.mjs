@@ -19,7 +19,6 @@ import {
   sessionReport,
 } from './session.mjs';
 import { FaceInput } from './face-input.mjs';
-import { BrowserSpeech } from './browser-speech.mjs';
 import { LocalSpeech } from './local-speech.mjs';
 import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mjs';
 import { createDetectionView } from './detection-view.mjs';
@@ -69,9 +68,7 @@ function updateScript(segment, final = false) {
     resultId,
     revision: segment.revision ?? (previous?.revision ?? 0) + 1,
     state: final ? 'final' : segment.state || 'partial',
-    timingSource: session.browserMode
-      ? 'browser-result-arrival'
-      : segment.timingSource || 'captured-audio-segment',
+    timingSource: segment.timingSource || 'captured-audio-segment',
   });
   renderScriptStatus();
   return snapshot;
@@ -189,23 +186,9 @@ const face = new FaceInput(
 );
 const now = () => sessionTime(session);
 function observeInput(event) {
-  // Online recognition has its own status; AudioInput still supplies local levels.
-  if (event.kind === 'asr' && (session.browserMode || session.localMode)) return;
+  // LocalSpeech supplies ASR status; AudioInput still supplies local levels.
+  if (event.kind === 'asr') return;
   observe(session.diagnostics, event, now());
-}
-function observeBrowserResult(segment) {
-  if (!segment) return;
-  observe(
-    session.diagnostics,
-    {
-      kind: 'asr',
-      status: segment.valid === false ? 'error' : 'active',
-      at: performance.now(),
-      inferenceMs: null,
-      measurements: { start: segment.start, end: segment.end, resultAt: performance.now() },
-    },
-    now(),
-  );
 }
 const announce = (message) => {
   $('notice').textContent = message;
@@ -213,7 +196,7 @@ const announce = (message) => {
 };
 function settings() {
   return {
-    captionProvider: $('captionProvider').value,
+    captionProvider: 'streaming',
     language: 'english',
     unit: '词/分',
     minRate: Number($('minRate').value),
@@ -243,30 +226,12 @@ function status(kind, state, text) {
   el.textContent = text;
   el.classList.toggle('error', state === 'error');
   if (state === 'error') announce(text);
-  if (kind === 'audio' && state === 'error' && session.browserMode && !audio.active)
-    browserSpeech.cancel();
-  if (kind === 'audio' && session.localMode) {
-    if (state === 'error' && !audio.active) {
-      cancelLocalSpeech();
-      session.asrFailed = true;
-      session.lateResultWarning = true;
-    }
-    return;
+  if (kind === 'audio' && state === 'error' && !audio.active) {
+    cancelLocalSpeech();
+    session.asrFailed = true;
+    session.lateResultWarning = true;
+    $('asrBadge').textContent = '英文字幕已暂停';
   }
-  if (kind === 'audio' && session.browserMode) {
-    $('asrBadge').textContent =
-      state === 'error' ? '在线语音暂不可用' : '浏览器流式 · 在线语音服务';
-    return;
-  }
-  if (kind === 'audio')
-    $('asrBadge').textContent =
-      state === 'transcribing'
-        ? '增量识别 · 临时文字可能修订'
-        : state === 'active'
-          ? '约 1.2 秒采样 · 延迟取决于本机推理'
-          : state === 'error'
-            ? '语音检测已暂停'
-            : '本机识别';
 }
 const camera = new PoseInput($('cameraVideo'), {
   now,
@@ -298,7 +263,6 @@ const audio = new AudioInput({
       bar.style.background = amount > 0.05 ? '#6b914d' : '#b5c5ae';
     });
   },
-  onPartial: showPartial,
   onSamples: (samples, position) => {
     if (session.localMode) localSpeech.feed(samples, position);
   },
@@ -307,26 +271,6 @@ const audio = new AudioInput({
       session.voiceWindows.push({ ...segment.acoustics, start: segment.start, end: segment.end });
       session.voiceWindows = session.voiceWindows.slice(-3);
     }
-    if (!session.browserMode && !session.localMode) acceptSegment(segment);
-  },
-});
-const browserSpeech = new BrowserSpeech({
-  now,
-  onPartial: (segment) => {
-    observeBrowserResult(segment);
-    showPartial(segment);
-  },
-  onResult: (segment) => {
-    observeBrowserResult(segment);
-    acceptSegment(segment);
-  },
-  onStatus: (s, t) => {
-    observe(
-      session.diagnostics,
-      { kind: 'asr', status: s, at: performance.now(), message: t },
-      now(),
-    );
-    status('audio', s, t);
   },
 });
 const localSpeech = new LocalSpeech({
@@ -356,7 +300,7 @@ const localSpeech = new LocalSpeech({
     if (state === 'error') {
       session.lateResultWarning = true;
       clearPartial();
-      announce(`${message} 可结束本轮后选择备用字幕；不会自动启用在线语音。`);
+      announce(`${message} 请检查本机服务，结束本轮后重试。`);
     }
   },
   onObservation: (event) => observe(session.diagnostics, event, now()),
@@ -569,20 +513,11 @@ async function start() {
     announce('浏览器无法访问设备。请使用 Chrome / Edge 打开 http://127.0.0.1:8793 。');
     return;
   }
-  session.browserMode = $('useMic').checked && settings().captionProvider === 'browser';
-  session.localMode = $('useMic').checked && settings().captionProvider === 'streaming';
-  if (session.browserMode && !$('onlineSpeechConsent').checked) {
-    announce('请先勾选在线语音说明，或选择本地模式。');
-    return;
-  }
-  if (session.browserMode && !browserSpeech.Recognition) {
-    announce('当前浏览器不支持流式识别，请选择本地增量字幕。');
-    return;
-  }
+  session.localMode = $('useMic').checked;
   const epoch = ++session.generation;
   announce('');
   scriptInput.cancelImport();
-  resetRehearsalState(session, settings(), $('referenceScript').value, scriptInput.options());
+  resetRehearsalState(session, settings(), $('referenceScript').value);
   transcriptRows.clear();
   $('scriptReview').replaceChildren();
   $('scriptReviewPanel').hidden = true;
@@ -615,7 +550,7 @@ async function start() {
         (async () => {
           if (kind === 'audio' && session.localMode) await localSpeech.prepare();
           if (epoch !== session.generation) return;
-          await input.start('english', { transcribe: !session.browserMode && !session.localMode });
+          await input.start('english', { transcribe: false });
         })().catch((error) => {
           if (epoch === session.generation && error.name !== 'AbortError')
             status(kind, 'error', deviceError(error, kind === 'camera' ? '摄像头' : '麦克风'));
@@ -635,13 +570,6 @@ async function start() {
     $('emptyText').textContent = '查看连接状态中的原因，调整后再试一次。';
     return;
   }
-  if (session.browserMode && audio.active) {
-    try {
-      browserSpeech.start(settings().language);
-    } catch (error) {
-      status('audio', 'error', error.message);
-    }
-  }
   setPhase('active');
 }
 
@@ -654,7 +582,6 @@ async function stop(message = '') {
   face.stop();
   camera.stop();
   if (wasStarting) {
-    browserSpeech.cancel();
     audio.cancel();
     cancelLocalSpeech();
     setPhase('finished');
@@ -666,7 +593,6 @@ async function stop(message = '') {
   session.finalizing = (async () => {
     const finished = await Promise.all([
       audio.finish(),
-      browserSpeech.finish(),
       session.localMode ? localSpeech.finish() : Promise.resolve({ incomplete: false }),
     ]);
     const incomplete = finished.some((result) => result?.incomplete);
@@ -833,7 +759,7 @@ function render() {
   const failure = session.diagnostics.failures.at(-1);
   $('detectionFailure').hidden = !failure;
   $('detectionFailure').textContent = failure
-    ? `本轮最近故障 · ${format(failure.time)} ${{ pose: '身体输入', face: '面部输入', audio: '音频输入', asr: '字幕引擎' }[failure.kind]}：${failure.message}。当前输入状态见下方。`
+    ? `本轮曾出现${{ pose: '身体检测', face: '面部检测', audio: '音频采集', asr: '字幕识别' }[failure.kind]}失败；详情保留在诊断记录中。`
     : '';
   // Keep the failing input in the trace before automatic stop clears device state.
   if (session.phase === 'active') {
@@ -849,7 +775,6 @@ $('start').addEventListener('click', () =>
   start().catch((error) => {
     face.stop();
     camera.stop();
-    browserSpeech.cancel();
     audio.cancel();
     cancelLocalSpeech();
     setPhase('idle');
@@ -986,7 +911,6 @@ addEventListener('pagehide', () => {
   session.generation++;
   face.stop();
   camera.stop();
-  browserSpeech.cancel();
   audio.cancel();
   cancelLocalSpeech();
 });
@@ -1008,41 +932,23 @@ fetch('/api/status')
 
 $('loadDemoScript').onclick = () => {
   scriptInput.setText(demoScript);
-  $('language').value = 'english';
   announce('讲稿已填入。可把 simple 读成 small，或说 I I want，观察稳定文字中的实时待核对候选。');
 };
-function captionPrivacy() {
-  const online = $('captionProvider').value === 'browser';
-  $('onlineSpeechNotice').hidden = !online;
-  $('speechServiceStatus').hidden = $('captionProvider').value !== 'streaming';
-  $('livePrivacyBadge').textContent = online ? '在线语音可选 · 画面本地' : '本机处理';
-  $('livePrivacyText').textContent = online
-    ? '开启在线字幕后，麦克风音频由浏览器语音服务处理。画面仍在本机。'
-    : '音视频只在本机内存处理。结束练习后释放设备。';
-  if (['idle', 'finished'].includes(session.phase))
-    $('emptyText').textContent = online
-      ? '浏览器流式识别需联网；开始前请阅读并勾选在线语音说明。'
-      : '开启摄像头与麦克风开始练习，画面与声音不会上传，也不会自动保存。';
-}
-$('captionProvider').onchange = captionPrivacy;
-captionPrivacy();
 async function checkSpeechService() {
-  if (!['idle', 'finished'].includes(session.phase) || $('captionProvider').value !== 'streaming')
-    return;
+  if (!['idle', 'finished'].includes(session.phase)) return;
   try {
     const response = await fetch('/api/rehearsal/speech/status');
     const service = await response.json();
     if (!['idle', 'finished'].includes(session.phase)) return;
     $('speechServiceStatus').textContent =
       service.state === 'ready'
-        ? '本机英文字幕已就绪 · 临时文字会修订，稳定部分仍需核对'
+        ? '本机英文字幕已就绪'
         : service.state === 'error'
-          ? `本机英文字幕不可用：${service.message}。可选择备用字幕。`
+          ? `本机英文字幕不可用：${service.message}`
           : '正在加载本机英文字幕模型…';
     if (service.state === 'loading') setTimeout(checkSpeechService, 750);
   } catch {
-    $('speechServiceStatus').textContent =
-      '无法连接本机英文字幕服务，请检查启动终端或选择备用字幕。';
+    $('speechServiceStatus').textContent = '无法连接本机英文字幕服务，请检查启动终端。';
   }
 }
 checkSpeechService();

@@ -24,7 +24,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   const session = createRehearsalState();
   const firstPace = session.pace;
   session.generation = 4;
-  session.browserMode = true;
+  session.localMode = true;
   session.deviceStates.audio = 'active';
   session.cues.push({ id: 'fast', time: 12 });
   session.issues.push({ type: 'repeat', time: 3 });
@@ -66,7 +66,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.deepEqual(session.diagnostics.history, []);
   assert.deepEqual(session.diagnostics.failures, []);
   assert.equal(session.generation, 4);
-  assert.equal(session.browserMode, true);
+  assert.equal(session.localMode, true);
   assert.equal(session.deviceStates.audio, 'active');
 });
 
@@ -129,10 +129,7 @@ test('session v4 export identifies supported pace intervals while preserving fin
 test('export keeps latest script revision, original offsets and nullable timing independently of pace', () => {
   const session = createRehearsalState();
   const script = 'Opening. Today we share a simple idea with everyone.';
-  resetRehearsalState(session, { language: 'english' }, script, {
-    mode: 'paraphrase',
-    scope: { start: 9, end: script.length },
-  });
+  resetRehearsalState(session, { language: 'english' }, script);
   session.reference.update({
     resultId: 's1',
     revision: 1,
@@ -151,7 +148,8 @@ test('export keeps latest script revision, original offsets and nullable timing 
   });
   const report = JSON.parse(JSON.stringify(sessionReport(session)));
   assert.equal(report.script.text, script);
-  assert.equal(report.script.scope.start, 9);
+  assert.deepEqual(report.script.scope, { start: 0, end: script.length });
+  assert.equal(Object.hasOwn(report.script, 'mode'), false);
   assert.equal(report.scriptAlignments.length, 1);
   assert.equal(report.scriptAlignments[0].revision, 2);
   assert.deepEqual(report.scriptAlignments[0].issues, []);

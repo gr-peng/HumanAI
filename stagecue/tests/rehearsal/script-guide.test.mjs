@@ -183,17 +183,21 @@ test('split fallback cannot force unrelated speech or ambiguous anchors into the
   assert.deepEqual(ambiguous.issues, []);
 });
 
-test('scope uses original source offsets and new guide reflects edited script positions', () => {
+test('full script keeps original offsets and new guide reflects edited script positions', () => {
   const source =
-    'Ignored introduction. Today we build useful tools for everyone. Ignored conclusion.';
-  const start = source.indexOf('Today'),
-    end = source.indexOf(' Ignored conclusion');
-  const guide = new ScriptGuide(source, 'english', { scope: { start, end } });
+    'Our opening introduces the project. Today we build useful tools for everyone. Finally we share our results.';
+  const guide = new ScriptGuide(source);
   const result = guide.update(event('Today we build reliable tools for everyone.'));
-  assert.equal(result.scriptRange.start, start);
+  assert.equal(result.scriptRange.start, source.indexOf('Today'));
   assert.equal(result.issues[0].scriptStart, source.indexOf('useful'));
   assert.equal(guide.describe().text, source);
-  assert.deepEqual(guide.describe().scope, { start, end });
+  assert.deepEqual(guide.describe().scope, { start: 0, end: source.length });
+  assert.equal(Object.hasOwn(guide.describe(), 'mode'), false);
+  const full = new ScriptGuide(source).update(event(source.replace('useful', 'reliable')));
+  assert.equal(full.status, 'aligned');
+  assert.equal(full.mappings[0].script.start, 0);
+  assert.equal(full.mappings.at(-1).script.end, source.length - 1);
+  assert.equal(full.issues[0].scriptStart, source.indexOf('useful'));
   const edited = `An edited introduction. ${source}`;
   const updated = new ScriptGuide(edited).update(
     event('Today we build reliable tools for everyone.'),
@@ -452,10 +456,8 @@ test('punctuation on supplied word records does not lose known word times', () =
   assert.ok(result.mappings.every((mapping) => mapping.audio.end === null));
 });
 
-test('paraphrase mode gives low-key notes, not a semantic or pronunciation verdict', () => {
-  const guide = new ScriptGuide('Today we build useful tools for everyone.', 'english', {
-    mode: 'paraphrase',
-  });
+test('script differences remain pending notes, not a semantic or pronunciation verdict', () => {
+  const guide = new ScriptGuide('Today we build useful tools for everyone.');
   const result = guide.update(event('Today we build reliable tools for everyone.'));
   assert.equal(result.issues[0].severity, 'note');
   assert.match(result.issues[0].message, /不代表口误或发音错误/);

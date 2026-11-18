@@ -20,7 +20,7 @@ export function paceExplanation(pace) {
   return (
     {
       ready: '稳定词语速可用',
-      unsupported: '缺少逐词音频时间 · 备用字幕不提供语速',
+      unsupported: '缺少逐词音频时间 · 暂无法计算语速',
       collecting: '等待足够的稳定词与音频时间',
       unstable: '稳定词不足或未继续更新 · 暂停语速判断',
       'waiting-new-words': '等待下一批稳定词 · 保留已有偏快判断',

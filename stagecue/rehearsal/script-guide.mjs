@@ -290,21 +290,10 @@ function stablePrefixLength(event) {
 }
 
 export class ScriptGuide {
-  constructor(script = '', language = 'english', options = {}) {
+  constructor(script = '', language = 'english') {
     this.text = script;
     this.language = language;
-    this.mode = options.mode === 'paraphrase' ? 'paraphrase' : 'verbatim';
-    const start = Math.max(0, Math.min(script.length, Math.trunc(options.scope?.start ?? 0)));
-    const end = Math.max(
-      start,
-      Math.min(script.length, Math.trunc(options.scope?.end ?? script.length)),
-    );
-    this.scope = { start, end };
-    this.script = scriptTokens(script.slice(start, end), language).map((token) => ({
-      ...token,
-      start: token.start + start,
-      end: token.end + start,
-    }));
+    this.script = scriptTokens(script, language);
     this.events = new Map();
     this.results = new Map();
     this.cursors = new Map();
@@ -314,8 +303,7 @@ export class ScriptGuide {
   describe() {
     return {
       text: this.text,
-      mode: this.mode,
-      scope: { ...this.scope },
+      scope: { start: 0, end: this.text.length },
       tokens: this.script.map((token) => ({ ...token })),
     };
   }
@@ -439,7 +427,7 @@ export class ScriptGuide {
         issues.push({
           type: 'script',
           kind: first.operation,
-          severity: this.mode === 'paraphrase' ? 'note' : 'difference',
+          severity: 'note',
           start,
           end,
           quote,

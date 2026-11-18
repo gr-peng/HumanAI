@@ -91,8 +91,8 @@ export function renderScriptReview(element, guide, issues, onSelect) {
   const source = document.createElement('details'),
     sourceTitle = document.createElement('summary'),
     sourceText = document.createElement('pre');
-  sourceTitle.textContent = `本轮讲稿 · ${description.mode === 'verbatim' ? '逐字练稿' : '允许改述'}`;
-  sourceText.textContent = description.text.slice(description.scope.start, description.scope.end);
+  sourceTitle.textContent = '本轮完整讲稿';
+  sourceText.textContent = description.text;
   sourceText.className = 'script-source';
   source.append(sourceTitle, sourceText);
   element.append(source);

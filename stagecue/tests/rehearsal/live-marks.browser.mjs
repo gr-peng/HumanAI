@@ -114,9 +114,8 @@ export async function runRehearsalLiveMarks(context, base) {
     await page.evaluate(() => window.__feedLiveMarks());
     assert.equal(pending, null, 'the control reached the actual HTTP audio adapter');
   };
-  const start = async (text, mode = 'verbatim') => {
+  const start = async (text) => {
     await page.locator('#referenceScript').fill(text);
-    await page.locator('#scriptMode').selectOption(mode);
     await page.locator('#start').click();
     await page.waitForFunction(
       () => document.querySelector('#sessionState').textContent === '练习进行中',
@@ -154,7 +153,6 @@ export async function runRehearsalLiveMarks(context, base) {
     });
     await page.locator('#useCamera').uncheck();
     await page.locator('#goalTime').uncheck();
-    await page.locator('.script-options > summary').click();
     await start(script);
 
     await emit(1, 'partial', repeated);
@@ -304,7 +302,7 @@ export async function runRehearsalLiveMarks(context, base) {
     assert.ok(report.issues.every((issue) => !issue.provisional && issue.feedback === null));
     assert.equal(report.segments[0].text, finalRepeat);
 
-    await start(script, 'paraphrase');
+    await start(script);
     await emit(1, 'stable', different, different);
     assert.deepEqual(
       await page.locator('#transcript .provisional .script-note').allTextContents(),
@@ -323,7 +321,7 @@ export async function runRehearsalLiveMarks(context, base) {
     assert.equal(
       await page.locator('#transcript .speech-mark, #liveCaption .speech-mark').count(),
       0,
-      'paraphrase stable-prefix rollback clears candidate styling on both surfaces',
+      'full-script stable-prefix rollback clears candidate styling on both surfaces',
     );
     assert.equal(await page.locator('#liveCaptionText').textContent(), different);
     await emit(5, 'stable', different, different);
@@ -371,7 +369,7 @@ export async function runRehearsalLiveMarks(context, base) {
     assert.equal(report.issues.filter((issue) => issue.type === 'script').length, 1);
     assert.equal(report.issues.find((issue) => issue.type === 'script').feedback, null);
 
-    await start(script, 'paraphrase');
+    await start(script);
     await emit(1, 'stable', different, different);
     await emit(2, 'partial', '');
     assert.equal(await marks().count(), 0);
@@ -401,8 +399,8 @@ export async function runRehearsalLiveMarks(context, base) {
     await finish();
     assert.deepEqual(errors, []);
     return [
-      'stable-prefix repeats, fillers and verbatim script differences turn red before final while unstable text stays plain',
-      'paraphrase and fluency candidates are red with readable contrast in live/final transcript and video; feedback retains its own styling',
+      'stable-prefix repeats, fillers and full-script differences turn red before final while unstable text stays plain',
+      'full-script and fluency candidates are red with readable contrast in live/final transcript and video; feedback retains its own styling',
       'text revisions, stable rollback, empty results and ASR failure revoke live marks without rewriting actual captions',
       'voice toggle re-renders current marks; pause/snooze and post-practice-only feedback keep their scope',
       'final commit archives candidates once; stop/restart and cancelled provisional records remain isolated',

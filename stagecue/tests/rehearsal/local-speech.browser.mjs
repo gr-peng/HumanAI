@@ -75,7 +75,8 @@ export async function runRehearsalLocalSpeech(context, base) {
     const send = (data) => route.fulfill({ json: data });
     if (action === 'status')
       return send({
-        state: mode === 'service-error' ? 'error' : 'ready',
+        state:
+          mode === 'service-error' ? 'error' : mode === 'service-loading' ? 'loading' : 'ready',
         message: mode === 'service-error' ? '测试英文模型不可用' : '测试英文模型已就绪',
         engine: 'zipformer-test',
         token: 'local-speech-test-token',
@@ -173,10 +174,11 @@ export async function runRehearsalLocalSpeech(context, base) {
     );
   try {
     await page.goto(base, { waitUntil: 'networkidle' });
-    assert.equal(await page.locator('#captionProvider').inputValue(), 'streaming');
-    assert.equal(await page.locator('#language').inputValue(), 'english');
-    assert.equal(await page.locator('#language').isDisabled(), true);
-    assert.equal(await page.locator('#language option').count(), 1);
+    assert.equal(
+      await page.locator('#captionProvider, #language, #onlineSpeechConsent').count(),
+      0,
+    );
+    assert.match(await page.locator('#sessionSettings').textContent(), /英文.*本机英文流式字幕/);
     await page.evaluate(async () => {
       const { AudioInput } = await import('/rehearsal/sensors.mjs');
       const start = AudioInput.prototype.start;
@@ -358,6 +360,18 @@ export async function runRehearsalLocalSpeech(context, base) {
     assert.equal(fresh.captions[0].sessionId, starts.at(-1).sessionId);
     assert.equal(fresh.captions[0].text, 'a fresh round');
 
+    mode = 'service-loading';
+    await page.locator('#start').click();
+    await page.waitForFunction(() =>
+      document.querySelector('#speechServiceStatus').textContent.includes('正在准备'),
+    );
+    assert.equal(await page.locator('#captionProvider, #language').count(), 0);
+    mode = 'fresh';
+    await active();
+    assert.match(await page.locator('#speechServiceStatus').textContent(), /已就绪/);
+    await page.locator('#stop').click();
+    await finished();
+
     mode = 'service-error';
     await page.locator('#start').click();
     await page.waitForFunction(() =>
@@ -367,8 +381,7 @@ export async function runRehearsalLocalSpeech(context, base) {
       document.querySelector('#rateDetail').textContent.includes('暂停语速判断'),
     );
     assert.equal(await page.locator('#rate').textContent(), '—');
-    assert.equal(await page.locator('#captionProvider').inputValue(), 'streaming');
-    assert.equal(await page.locator('#onlineSpeechConsent').isChecked(), false);
+    assert.equal(await page.locator('#captionProvider, #onlineSpeechConsent').count(), 0);
     assert.equal(await page.evaluate(() => window.__localSpeechOnlineStarts), 0);
     assert.equal(await page.locator('#paceCue').isVisible(), false);
     assert.deepEqual(errors, []);

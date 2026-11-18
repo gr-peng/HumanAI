@@ -40,6 +40,8 @@
 
 `diagnostics.mjs` 将观测、现有规则和实际显示状态组合为模块快照。历史每秒采样一次并追加状态变化，最多 3,600 条，超出部分记入 `droppedSamples`。`history[].time`、模块的 `inputTimeSeconds` 及 `measurements.resultTimeSeconds` 使用本轮会话秒数；`resultAgeMs` 和 `inferenceMs` 使用毫秒。视觉结果年龄超过一秒时清除诊断轮廓并标记过期。
 
+实时页面的检测卡片只展示名称、当前状态和必要的一句原因。`detection-view.mjs` 从快照生成简短文案，输入缺失、过期或失败优先于“未触发提醒”；不显示原始测量、阈值、计数、队列或耗时。完整快照和错误仍供诊断导出，关键点开关及检测/提醒策略不变。
+
 “导出诊断记录”使用独立的 `stagecue-diagnostics-v1`，包含 `startedAt`、`durationSeconds`、`settings`、`timebase`、`history`、`failures`、`droppedSamples` 和 `limitations`。`failures` 保存最近 100 条 `{time, kind, message}`，在错误发生时立即记录，避免启动失败或自动结束的设备清理抹去故障原因。导出不含音视频、关键点坐标或字幕正文。练习报告使用下述 `stagecue-session-v4`，与诊断导出独立。重新开始一轮会清空诊断、视觉缓存和声音活动状态；暂停或延后提醒不会暂停观测。
 
 ## 实时当前提示与提醒历史
@@ -54,7 +56,7 @@
 
 ## 实时英文流式识别
 
-实时页面默认使用本机英文流式字幕；语言固定为 `english`。录后语言范围及共享 worker 的多语言请求不变。浏览器本地 Whisper tiny 和明确同意后的在线识别是用户主动选择的备用；服务失败不自动切换引擎。
+实时页面固定使用本机英文流式字幕，`captionProvider='streaming'`、`language='english'`；不提供语言或字幕引擎选择，也不接入浏览器在线识别或本地Whisper备用。`AudioInput` 以 `transcribe:false` 采集音频并保留声学分析，PCM由 `LocalSpeech` 接入本机服务。服务加载、就绪和错误状态仍显示，失败不切换引擎。录后语言范围及共享 worker 的多语言请求不变。
 
 `rehearsal/server/speech.mjs` 持有独立常驻 Python 进程，模型加载和预热后才报告就绪；进程使用 `STAGECUE_PYTHON`，未设置时使用启动环境的 `python`。Python 服务及识别实现位于 `rehearsal/asr/`，模型位于 `models/rehearsal/`，不使用录后任务锁、配置或模型目录。公共服务关闭时回收子进程。
 
@@ -102,7 +104,7 @@
 
 8秒和30秒数值至少需要5秒和3个稳定计数词；音频缺口、相关词时间未知、处理落后超过1.5秒时不判断，持续讲话但稳定词时间落后超过2.5秒，或超过2.5秒没有真实新增稳定词到达时也暂停；单纯修订词时间不能刷新当前/趋势统计的有效性。已知前后词时间可限定null词可能影响的范围，但不会为该词填造时间。`snapshot.fast` 在最近最多4秒稳定词的不同起点中，选择满足至少6个起点且跨度至少2秒的最短后缀，按首尾起点间的半开区间计词，末尾锚点不计入分子；`tailRate` 检查最后3个间隔，抑制已经恢复正常后的旧快均值。该局部判断独立于8秒统计的可靠性与恢复门槛。音频证据年龄age不超过1.5秒为fresh；1.5–3秒为waiting-new-words，仅保留已有偏快候选或显示，不新建候选或首次显示。两种状态均要求距最近新增稳定词到达的updateAge不超过1.5秒；音频年龄超过3秒或updateAge超过1.5秒为expired，缺口、无可靠时间或错误为unavailable，均清除旧候选。8秒/30秒统计保留自身质量门槛，不能用该批间保留规则伪造当前数值。`wordCount` 是恢复讲话后有效稳定词的总数，用于确认新增词；只有稳定词数超过该结果此前最大前缀且稳定末端推进时，才刷新新增词到达时间；重复回调、时间修订、回撤后恢复同一前缀及音频ACK都不能刷新。`canStart` 要求fresh证据与当前原始RMS发声状态，阻止应用层短时保持的voiceActive在实际静音时启动偏快提醒；已显示提醒的短停顿保持规则不变。它也是包含区间内停顿的估计，不是精确发声速度；稳定与数据完整均不代表ASR识别正确。
 
-计词由实时私有 `countPaceWords` 定义：撇号词一个，整体缩写如AIAA/U.S.一个，带千分位和小数的数字一个，连字符分词，重复和um/uh保留。数字只按识别写法计数，不猜读法；子词token数量不直接计入。共享 `countUnits` 和录后计数/调速不变。tiny及在线备用没有可靠逐词音频时间，仍保留字幕但不提供该实时语速与整轮平均。
+计词由实时私有 `countPaceWords` 定义：撇号词一个，整体缩写如AIAA/U.S.一个，带千分位和小数的数字一个，连字符分词，重复和um/uh保留。数字只按识别写法计数，不猜读法；子词token数量不直接计入。共享 `countUnits` 和录后计数/调速不变。缺少可靠逐词音频时间时保留字幕，但不提供该实时语速与整轮平均。
 
 `snapshot.fast.onsets` 保存同一局部窗口已经聚合相同起点的 `{start,units}`，不包含词文本。偏快首次显示保留0.75秒墙钟、新增稳定词与音频推进要求，并直接检查从候选原证据末端起、新增词所覆盖的半开区间；若原锚点已移出局部窗口，使用窗口内首个后续起点。该区间至少0.75秒、按同一计词公式仍高于进入阈值才确认，右锚点的全部单位不计入。新片段不再偏快则取消待确认候选，不用可修订的累计词数相减推算语速。诊断和首次提醒可保存 `confirmation={start,end,duration,units,rate}`；`not-continued` 表示新片段不支持延续。
 
@@ -114,7 +116,7 @@
 
 讲稿处理仅由 `rehearsal` 持有，不改变共享计词、识别器原文或录后接口。`POST /api/rehearsal/script/import?format=txt|docx` 接收最多2 MB原始文件字节，要求请求Origin与本机服务一致，返回 `{text,format,warnings}`。TXT必须为UTF-8；DOCX由已有Python标准库提取正文和表格，保留插入修订、排除删除修订，不解析图片/OCR、页眉页脚和批注。提取结果最多15000个UTF-16 code units；失败返回明确错误且前端保留旧讲稿。文件不落盘；取消请求或关闭服务会停止提取子进程。
 
-本轮 `script` 保存用户检查、编辑后的 `{text,mode,scope,tokens}`：`mode` 为 `verbatim` 或 `paraphrase`，页面默认后者；`scope={start,end}` 是本轮原文中的可选范围。原文以编辑后的文本为准，不是DOCX内部XML的字节偏移。比较词保留原文UTF-16位置；大小写、标点、直/弯撇号、带点缩写及明确的0–99英文数词可规范化，其他数词读法和语义等价不作推断。编辑或新一轮会重建范围与词位置；对齐结果不进入语速计词。
+本轮 `script` 保存用户检查、编辑后的 `{text,scope,tokens}`，统一比较完整讲稿，无模式或选段逻辑。`scope={start:0,end:text.length}` 仅保留全文范围元数据；不再导出 `mode`。原文以编辑后的文本为准，不是DOCX内部XML的字节偏移。比较词保留原文UTF-16位置；大小写、标点、直/弯撇号、带点缩写及明确的0–99英文数词可规范化，其他数词读法和语义等价不作推断。编辑或新一轮会重建词位置；对齐结果不进入语速计词。导入成功的页面状态仅为“已读取 文件名”，接口的提取警告和输入校验保留。
 
 `scriptAlignments` 保存每个识别结果的最新 `{resultId,revision,state,status,transcriptText,scriptRange,matchRatio,matchedTokens,transcriptTokens,segmentAudio,issues,mappings}`。`status` 为 `aligned / ambiguous / unlocated / disabled`；`matchRatio` 是规范化词面的匹配比例，不是识别置信度或演讲准确率。`transcriptText` 始终为实际ASR原文，显示大小写独立。高版本修订替换旧映射及差异并重新计算受影响的位置；低/重复版本忽略，取消的临时结果撤销。当前本地ASR入口仍按原合同拒绝final之后的消息。
 
@@ -128,7 +130,7 @@
 
 页面 `session.liveIssues` 保存当前稳定前缀的重复／犹豫与讲稿差异候选，每次修订替换，取消/错误/新一轮清除，final只写一份顶层issues。liveIssues不作为最终反馈记录导出；其中observedAt是候选首次被页面观察的会话时刻，仅供原有25秒流畅度候选窗口使用，不是音频时间，追加新词不反复刷新它。同一候选定稿后在顶层issues保留该可选observedAt，避免final把旧问题重新变新；缺少该字段的既有最终候选沿用片段endTime。文字修订撤销候选后，活动流畅度提示随下一次渲染更新；曾显示的提醒足迹仍记录当时的提示。临时候选详情同步更新或关闭，不接受练中反馈。
 
-稳定及final差异的severity按逐字/改述模式分别保存为difference/note，类型和不确定语义不变；所有未反馈的待核对候选在视频及下方记录均使用红字、红色背景，不再用note样式覆盖为灰色下划线。红色不代表口误；用户确认的口误用实线和较高字重区分，有意表达/识别错误反馈取消红色。普通稳定前缀下划线仅表示识别状态，不能当作候选标记。重复、犹豫候选与讲稿差异仍分类保存，讲稿差异不会单独触发重复/流畅度提醒。遗漏文字只在核对列表出现，不插入字幕。练后 `issues[].feedback` 可为 `intentional / asr-error / confirmed-slip / null`，`resultId/revision` 将反馈限定在具体修订的具体候选；顶层 `issues` 保存用户反馈，对齐快照内的 `issues` 仅保存算法差异。反馈不修改ASR、计词或后续提示策略。关闭语调与流畅度会立即清除实时候选；暂停/延后提醒仍只作用于提示，不清除字幕观测。提醒足迹原有开关和反馈独立保持不变。空final仍可导出，但不覆盖页面最后一个有文字的对齐状态。
+稳定及final讲稿差异统一保存 `severity: 'note'`，延续原默认行为的待核对、不确定含义；所有未反馈的待核对候选在视频及下方记录均使用红字、红色背景。红色不代表口误；用户确认的口误用实线和较高字重区分，有意表达/识别错误反馈取消红色。普通稳定前缀下划线仅表示识别状态，不能当作候选标记。重复、犹豫候选与讲稿差异仍分类保存，讲稿差异不会单独触发重复/流畅度提醒。遗漏文字只在核对列表出现，不插入字幕。练后 `issues[].feedback` 可为 `intentional / asr-error / confirmed-slip / null`，`resultId/revision` 将反馈限定在具体修订的具体候选；顶层 `issues` 保存用户反馈，对齐快照内的 `issues` 仅保存算法差异。反馈不修改ASR、计词或后续提示策略。关闭语调与流畅度会立即清除实时候选；暂停/延后提醒仍只作用于提示，不清除字幕观测。提醒足迹原有开关和反馈独立保持不变。空final仍可导出，但不覆盖页面最后一个有文字的对齐状态。
 
 ## 共享语音 worker
 
@@ -169,9 +171,9 @@
 
 - 静音：`{start, end, text: '', valid: true, silence: true, inferenceMs: 0}`。
 - 排队落后而跳过的片段：`valid: false`、空 `text` 和 `reason`；不能把它当成有效静音。
-- 在线字幕模式下的本地声学结果：`acousticOnly: true`，只用于声学指标，不再重复提交字幕。
+- `transcribe:false` 时的本地声学结果：`acousticOnly: true`，只用于声学指标，不重复提交字幕；当前页面固定使用此采集方式。
 - `PaceTracker.add` 只接受有效时间范围且不与已有片段重叠的最终片段，并增加 `units`。临时字幕不进入这个数组。
-- [browser-speech.mjs](../stagecue/rehearsal/browser-speech.mjs) 的在线最终结果使用 `timingSource: 'browser-result-arrival'` 和 `inferenceMs: null`。这条路径的时间边界来自浏览器结果到达时刻，不能当作声学词对齐。
+- 保留的独立模块 [browser-speech.mjs](../stagecue/rehearsal/browser-speech.mjs) 已不接入实时页面；其在线最终结果使用 `timingSource: 'browser-result-arrival'` 和 `inferenceMs: null`，不能当作声学词对齐。
 
 实时模块持有 `generation`，开始/取消后拒绝旧代次结果；`requestId` 用于对应单次 worker 消息。最终片段优先于可替换临时快照。结束练习先释放设备，再有限等待最终结果；取消会终止 worker、清理队列并清除临时字幕。重构共享 worker 时不得把这些会话策略移入共享层。
 

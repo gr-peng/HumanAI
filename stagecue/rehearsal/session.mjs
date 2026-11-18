@@ -35,7 +35,6 @@ export function createRehearsalState() {
     lastPoints: null,
     faceState: { status: 'off' },
     faceFailed: false,
-    browserMode: false,
     localMode: false,
     asrFailed: false,
     captionResults: new Map(),
@@ -46,7 +45,7 @@ export function createRehearsalState() {
 }
 
 // Preserve the original per-round reset list: device lifecycle is coordinated by app.mjs.
-export function resetRehearsalState(session, settings, script, scriptOptions = {}) {
+export function resetRehearsalState(session, settings, script) {
   session.startTime = null;
   session.endTime = 0;
   session.startedAt = null;
@@ -67,7 +66,7 @@ export function resetRehearsalState(session, settings, script, scriptOptions = {
   session.issues = [];
   session.liveIssues = [];
   session.voiceWindows = [];
-  session.reference = new ScriptGuide(script, settings.language, scriptOptions);
+  session.reference = new ScriptGuide(script, settings.language);
   session.faceFailed = false;
   session.lastPoints = null;
   session.faceState = { status: 'off' };

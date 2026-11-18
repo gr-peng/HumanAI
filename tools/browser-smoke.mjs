@@ -120,9 +120,11 @@ try {
         await page.keyboard.press('Escape');
         await page.locator('#loadDemoScript').click();
         assert.match(await page.locator('#referenceScript').inputValue(), /Hello/);
-        assert.equal(await page.locator('#language').inputValue(), 'english');
-        assert.equal(await page.locator('#language').isDisabled(), true);
-        assert.equal(await page.locator('#language option').count(), 1);
+        assert.equal(await page.locator('#language, #captionProvider').count(), 0);
+        assert.match(
+          await page.locator('#sessionSettings').textContent(),
+          /英文.*本机英文流式字幕/,
+        );
         report.checks.push('help, demo script and fixed English rehearsal language');
       }
       await page.close();
@@ -139,7 +141,6 @@ try {
     assert.match(report.diagnostics, /全部自检通过/);
     report.checks.push('real local Whisper, Pose and Face diagnostic models');
     await page.goto(base);
-    await page.locator('#captionProvider').selectOption('local');
     await page.locator('#start').click();
     await page.waitForFunction(
       () =>
@@ -165,7 +166,7 @@ try {
     await page.close();
   }
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
-    report.checks.push(...(await runRehearsalFlow(context, base)));
+    report.checks.push(...(await runRehearsalFlow(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')

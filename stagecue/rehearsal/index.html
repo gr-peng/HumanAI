@@ -130,27 +130,20 @@
             <button id="start" class="primary"><span aria-hidden="true">▶</span> 开始练习</button
             ><button id="stop" class="stop-button" hidden>■ 结束练习</button>
           </div>
-          <section class="detection-panel panel" aria-label="检测状态与诊断">
+          <section class="detection-panel panel" aria-label="检测状态">
             <label class="detection-toggle" for="showDetections">
               <input id="showDetections" type="checkbox" />
-              <span>查看检测结果<span class="small-muted"> · 完整身体与面部关键点</span></span>
+              <span>显示身体与面部关键点</span>
             </label>
-            <p class="small-muted">
-              绿色为身体，蓝色为面部；仅显示模型观测，不代表表现好坏。暂停提醒后仍可查看。
-            </p>
+            <p class="small-muted">绿色为身体，蓝色为面部；暂停提醒后仍可查看。</p>
             <details id="detectionDetails">
-              <summary>检测诊断 · <span id="detectionSummary">等待开始</span></summary>
+              <summary>查看检测结果 · <span id="detectionSummary">状态概览</span></summary>
               <p id="detectionFailure" class="detection-failure" hidden></p>
-              <p class="small-muted">
-                依次查看输入、规则与显示结果。没有提醒不等于表现正常；下列数值不是识别准确率。
-              </p>
               <div id="detectionRows" class="detection-rows"></div>
               <button id="exportDiagnostics" type="button" class="secondary" disabled>
                 导出诊断记录 ↓
               </button>
-              <p class="small-muted">
-                只导出本轮测量值、时间、规则和提示状态；不含音视频、关键点坐标或字幕。
-              </p>
+              <p class="small-muted">诊断记录不含音视频、关键点坐标或字幕。</p>
             </details>
           </section>
           <div class="metrics">
@@ -236,35 +229,10 @@
             <p class="small-muted">按你的目标提醒，随时可以调整。</p>
             <fieldset id="sessionSettings">
               <legend class="sr-only">设备与练习设置</legend>
-              <div class="field-row">
-                <label for="language">演讲语言</label
-                ><select id="language" disabled aria-label="本版实时排练使用英语">
-                  <option value="english">English · 按单词</option>
-                </select>
-              </div>
-              <div class="field-row">
-                <label for="captionProvider">字幕模式</label
-                ><select id="captionProvider">
-                  <option value="streaming">本机英文流式字幕</option>
-                  <option value="local">浏览器本地字幕 · 备用</option>
-                  <option value="browser">浏览器流式 · 需联网</option>
-                </select>
-              </div>
+              <p id="captionSetting" class="small-muted">英文演讲 · 本机英文流式字幕</p>
               <p id="speechServiceStatus" class="status-detail" role="status">
-                开始前检查本机英文字幕服务；识别失败时可结束本轮并选择备用。
+                正在检查本机英文字幕服务…
               </p>
-              <div id="onlineSpeechNotice" hidden>
-                <p class="status-detail">
-                  浏览器收到临时文字即显示，网络或服务不可用时可能失败。Chrome
-                  等浏览器可能把麦克风音频发送至浏览器厂商的语音服务；模型、留存和可用性由该服务决定。不会发送摄像头画面。
-                </p>
-                <label class="inline-check"
-                  ><input
-                    id="onlineSpeechConsent"
-                    type="checkbox"
-                  />本轮允许浏览器语音服务处理麦克风音频</label
-                >
-              </div>
               <div class="field-row">
                 <label for="duration">计划时长</label
                 ><select id="duration">
@@ -290,24 +258,6 @@
                 <input id="scriptFile" type="file" accept=".txt,.docx" />
               </label>
               <p id="scriptImportStatus" class="small-muted" role="status"></p>
-              <details class="script-options">
-                <summary>讲稿模式与范围（可选）</summary>
-                <div class="field-row">
-                  <label for="scriptMode">比较方式</label>
-                  <select id="scriptMode">
-                    <option value="paraphrase" selected>允许改述</option>
-                    <option value="verbatim">逐字练稿</option>
-                  </select>
-                </div>
-                <p class="small-muted">
-                  两种模式的待核对候选都会标红。允许改述时，讲稿差异仅供核对，可保留自己的表达；不判断语义是否相同。
-                </p>
-                <button id="useScriptSelection" type="button" class="text-button">
-                  仅练选中文字
-                </button>
-                <button id="useFullScript" type="button" class="text-button">练习全文</button>
-                <p id="scriptScopeStatus" class="small-muted"></p>
-              </details>
               <button id="loadDemoScript" type="button" class="text-button">
                 填入一分钟英文讲稿
               </button>
@@ -439,7 +389,7 @@
       <p>
         语速以词/分钟估计，8秒统计和30秒趋势使用已确认的音频区间并包含停顿，不是纯发声速度。局部偏快提醒使用近期2–4秒的稳定词，依据显示在左侧，可能先于8秒平均发生变化。撇号词、整体缩写及数字各算一个；连字符分词，重复和
         um/uh
-        照计。数字按识别写法计数，不推测读法。备用字幕缺少可靠词时间时暂停语速判断。转写错误仍会影响语速。姿态反馈是几何规则，不是健康、自信或情绪评价。
+        照计。数字按识别写法计数，不推测读法。缺少可靠词时间时暂停语速判断。转写错误仍会影响语速。姿态反馈是几何规则，不是健康、自信或情绪评价。
       </p>
       <button id="gotIt" class="primary">开始我的练习</button>
     </dialog>

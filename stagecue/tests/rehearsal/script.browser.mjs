@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 
 async function exportedReport(page) {
   const pending = page.waitForEvent('download');
@@ -9,7 +10,7 @@ async function exportedReport(page) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-// Real UI/import endpoint/capture lifecycle, controlled browser ASR responses.
+// Real UI/import endpoint/capture lifecycle, controlled local ASR responses.
 // This regression verifies association and presentation, not model accuracy.
 export async function runRehearsalScript(context, base) {
   const page = await context.newPage();
@@ -17,31 +18,34 @@ export async function runRehearsalScript(context, base) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/rehearsal/speech/status', (route) =>
     route.fulfill({
-      json: { state: 'ready', message: 'Browser fallback test', token: 'unused' },
+      json: { state: 'ready', message: '本机英文字幕已就绪', token: 'unused' },
     }),
   );
-  await page.addInitScript(() => {
-    window.SpeechRecognition = class {
-      constructor() {
-        window.__scriptRecognition = this;
+  await page.route('**/rehearsal/local-speech.mjs', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+      export class LocalSpeech {
+        constructor(callbacks){Object.assign(this,callbacks);}
+        async prepare(){
+          this.active=true;this.index=0;this.revision=0;
+          this.onStatus('active','本机英文字幕已就绪');
+          window.__emitScript=(text,final)=>{
+            const words=text.split(/\\s+/).map(text=>({text,start:null,end:null,timingSource:'unavailable'}));
+            this.onEvent({sessionId:'script',resultId:'script:'+this.index,revision:++this.revision,
+              state:final?'final':'partial',text,stableText:final?text:'',stableWordCount:final?words.length:0,
+              start:this.index*4,end:(this.index+1)*4,audioEnd:(this.index+1)*4,words,
+              timingSource:'zipformer-token-start',valid:true});
+            if(final){this.index++;this.revision=0;}
+          };
+        }
+        feed(){}
+        async finish(){this.active=false;return {incomplete:false};}
+        cancel(){this.active=false;}
       }
-      start() {
-        this.onstart?.();
-      }
-      stop() {
-        this.onend?.();
-      }
-      abort() {}
-    };
-    window.__scriptFinals = [];
-    window.__emitScript = (text, final) => {
-      const result = Object.assign([{ transcript: text }], { isFinal: final });
-      if (final) window.__scriptFinals.push(result);
-      window.__scriptRecognition.onresult({
-        results: final ? window.__scriptFinals : [...window.__scriptFinals, result],
-      });
-    };
-  });
+    `,
+    }),
+  );
   const prefix = 'Ignore this introduction.\n';
   const scope =
     'Today our team presents a simple idea about better learning. ' +
@@ -55,17 +59,6 @@ export async function runRehearsalScript(context, base) {
     'Small changes really make speaking feel easier for everyone.',
     'We we practice together every day.',
   ];
-  const selectScope = async () => {
-    await page.locator('#referenceScript').evaluate(
-      (element, range) => {
-        element.focus();
-        element.setSelectionRange(range.start, range.end);
-      },
-      { start: prefix.length, end: prefix.length + scope.length },
-    );
-    await page.locator('#useScriptSelection').click();
-    assert.match(await page.locator('#scriptScopeStatus').textContent(), /仅练选中内容/);
-  };
   const emit = (text, final) =>
     page.evaluate(({ text, final }) => window.__emitScript(text, final), { text, final });
   try {
@@ -80,7 +73,33 @@ export async function runRehearsalScript(context, base) {
       document.querySelector('#scriptImportStatus').textContent.includes('已读取'),
     );
     assert.equal(await page.locator('#referenceScript').inputValue(), original);
-    assert.equal(await page.locator('#scriptMode').inputValue(), 'paraphrase');
+    assert.equal(await page.locator('#scriptImportStatus').textContent(), '已读取 practice.txt');
+    assert.equal(
+      await page
+        .locator(
+          '#scriptMode, #useScriptSelection, #useFullScript, #scriptScopeStatus, .script-options',
+        )
+        .count(),
+      0,
+    );
+    const docx = spawnSync(
+      process.env.STAGECUE_PYTHON || 'python',
+      [
+        '-c',
+        "import io,sys,zipfile,base64; from xml.sax.saxutils import escape; buf=io.BytesIO(); z=zipfile.ZipFile(buf,'w'); z.writestr('word/document.xml','<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>'+escape(sys.stdin.read())+'</w:t></w:r></w:p></w:body></w:document>'); z.close(); print(base64.b64encode(buf.getvalue()).decode())",
+      ],
+      { input: original, encoding: 'utf8' },
+    );
+    assert.equal(docx.status, 0, docx.stderr);
+    await page.locator('#scriptFile').setInputFiles({
+      name: 'practice.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: Buffer.from(docx.stdout.trim(), 'base64'),
+    });
+    await page.waitForFunction(
+      () => document.querySelector('#scriptImportStatus').textContent === '已读取 practice.docx',
+    );
+    assert.equal(await page.locator('#referenceScript').inputValue(), original);
     await page.locator('#scriptFile').setInputFiles({
       name: 'unsupported.pdf',
       mimeType: 'application/pdf',
@@ -97,15 +116,6 @@ export async function runRehearsalScript(context, base) {
       document.querySelector('#scriptImportStatus').textContent.includes('原讲稿已保留'),
     );
     assert.equal(await page.locator('#referenceScript').inputValue(), original);
-    await page.locator('.script-options > summary').click();
-    await page.locator('#referenceScript').fill('alpha beta gamma\ndelta');
-    await page.locator('#referenceScript').evaluate((element) => element.setSelectionRange(6, 11));
-    await page.locator('#useScriptSelection').click();
-    assert.equal(await page.locator('#scriptScopeStatus').textContent(), '仅练选中内容：beta ');
-    await page.locator('#referenceScript').fill('alpha beta\ngamma');
-    await page.locator('#referenceScript').evaluate((element) => element.setSelectionRange(5, 11));
-    await page.locator('#useScriptSelection').click();
-    assert.equal(await page.locator('#scriptScopeStatus').textContent(), '仅练选中内容： beta\n');
     const overlap = await page.evaluate(async () => {
       const { renderMarkedText } = await import('/rehearsal/transcript.mjs');
       const element = document.createElement('p');
@@ -142,15 +152,10 @@ export async function runRehearsalScript(context, base) {
       selectedType: 'script',
       repeatFeedback: null,
     });
-    await page.locator('#referenceScript').fill(original);
-    await selectScope();
     await page.locator('#referenceScript').fill(original + '\n');
-    assert.equal(await page.locator('#scriptScopeStatus').textContent(), '练习全文');
-    await selectScope();
-    await page.locator('#scriptMode').selectOption('verbatim');
+    // Selecting text in the editor must not filter the script used by rehearsal.
+    await page.locator('#referenceScript').evaluate((element) => element.setSelectionRange(5, 11));
     await page.locator('#useCamera').uncheck();
-    await page.locator('#captionProvider').selectOption('browser');
-    await page.locator('#onlineSpeechConsent').check();
     await page.locator('#goalTime').uncheck();
     await page.clock.pauseAt(new Date('2026-01-01T01:00:00Z'));
     await page.locator('#start').click();
@@ -194,6 +199,12 @@ export async function runRehearsalScript(context, base) {
     await page.clock.runFor(250);
     await page.locator('#review').waitFor({ state: 'visible' });
     await page.locator('#scriptReviewPanel > summary').click();
+    assert.match(await page.locator('#scriptReview').textContent(), /本轮完整讲稿/);
+    assert.doesNotMatch(
+      await page.locator('#scriptReview').textContent(),
+      /逐字练稿|允许改述|选中范围/,
+    );
+    assert.equal(await page.locator('#scriptReview .script-source').textContent(), original + '\n');
     const comparisons = page.locator('#scriptReview .script-comparison');
     assert.equal(await comparisons.count(), 4);
     const reviewIssue = async (index) => {
@@ -210,11 +221,13 @@ export async function runRehearsalScript(context, base) {
     await page.locator('#markSlip').click();
     const report = await exportedReport(page);
     assert.equal(report.script.text, original + '\n');
-    assert.equal(report.script.mode, 'verbatim');
+    assert.equal(Object.hasOwn(report.script, 'mode'), false);
     assert.deepEqual(report.script.scope, {
-      start: prefix.length,
-      end: prefix.length + scope.length,
+      start: 0,
+      end: report.script.text.length,
     });
+    assert.equal(report.script.tokens[0].start, 0);
+    assert.equal(report.script.tokens[0].text, 'Ignore');
     assert.equal(report.scriptAlignments.length, 4);
     assert.deepEqual(
       report.scriptAlignments.map((item) => item.transcriptText),
@@ -225,10 +238,8 @@ export async function runRehearsalScript(context, base) {
     );
     assert.ok(
       report.scriptAlignments.every(
-        (item) =>
-          item.segmentAudio.start === null &&
-          item.segmentAudio.end === null &&
-          item.segmentAudio.unavailableReason === 'browser-result-arrival',
+        (item, index) =>
+          item.segmentAudio.start === index * 4 && item.segmentAudio.end === (index + 1) * 4,
       ),
     );
     for (const snapshot of report.scriptAlignments) {
@@ -271,9 +282,9 @@ export async function runRehearsalScript(context, base) {
     assert.equal(reset.issues.find((issue) => issue.quote === 'really').feedback, 'confirmed-slip');
     assert.deepEqual(errors, []);
     return [
-      'TXT import and explicit PDF/DOCX failure preserve editable script; range edits reset offsets',
+      'TXT/DOCX import success shows only the filename; PDF/DOCX failures preserve editable script',
       'partial revisions stay unmarked, final script/fluency categories preserve actual transcript',
-      'review feedback affects only its specific occurrence; raw offsets and absent browser audio times export faithfully',
+      'full-script alignment ignores editor selection; scoped feedback, raw offsets, provided segment times and absent word times export faithfully',
     ];
   } finally {
     await page.close();
