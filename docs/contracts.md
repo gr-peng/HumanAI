@@ -110,6 +110,26 @@
 
 `snapshot` 区分 `reliable`（是否有足够计时/计数依据）、`canCue`（是否允许提醒）、`reason`，并返回同口径趋势。静音不建立新提示；数据可用不表示ASR正确。`summary` 从麦克风起点到最后已采集音频计算含停顿平均，缺口或未处理尾音不能被删去后标为完整平均。
 
+## 实时讲稿导入、对齐与修订
+
+讲稿处理仅由 `rehearsal` 持有，不改变共享计词、识别器原文或录后接口。`POST /api/rehearsal/script/import?format=txt|docx` 接收最多2 MB原始文件字节，要求请求Origin与本机服务一致，返回 `{text,format,warnings}`。TXT必须为UTF-8；DOCX由已有Python标准库提取正文和表格，保留插入修订、排除删除修订，不解析图片/OCR、页眉页脚和批注。提取结果最多15000个UTF-16 code units；失败返回明确错误且前端保留旧讲稿。文件不落盘；取消请求或关闭服务会停止提取子进程。
+
+本轮 `script` 保存用户检查、编辑后的 `{text,mode,scope,tokens}`：`mode` 为 `verbatim` 或 `paraphrase`，页面默认后者；`scope={start,end}` 是本轮原文中的可选范围。原文以编辑后的文本为准，不是DOCX内部XML的字节偏移。比较词保留原文UTF-16位置；大小写、标点、直/弯撇号、带点缩写及明确的0–99英文数词可规范化，其他数词读法和语义等价不作推断。编辑或新一轮会重建范围与词位置；对齐结果不进入语速计词。
+
+`scriptAlignments` 保存每个识别结果的最新 `{resultId,revision,state,status,transcriptText,scriptRange,matchRatio,matchedTokens,transcriptTokens,segmentAudio,issues,mappings}`。`status` 为 `aligned / ambiguous / unlocated / disabled`；`matchRatio` 是规范化词面的匹配比例，不是识别置信度或演讲准确率。`transcriptText` 始终为实际ASR原文，显示大小写独立。高版本修订替换旧映射及差异并重新计算受影响的位置；低/重复版本忽略，取消的临时结果撤销。当前本地ASR入口仍按原合同拒绝final之后的消息。
+
+`mappings[]` 包含 `operation`（match/substitution/insertion/omission，未定位时unlocated）、`script / transcript` 两侧的 `{start,end,text}` 或 null、`audio`、原始可用 `timings[]` 和 `provisional`。文本位置全部是各自原文的UTF-16偏移，音频时间全部是会话秒数。插入无讲稿跨度，遗漏无实际转写跨度且没有音频时间；歧义/未定位不会强行写入讲稿位置。每个词的时间只取识别器提供值；`audio` 的 `source/granularity/missing` 区分词起点、词区间、多词记录和缺失。`end:null` 保持未知，不能以相邻词、字符长度或回调时间补齐。`segmentAudio` 单列可用片段时间，不能当成每个词的精确时间；`browser-result-arrival` 只表示浏览器结果到达，因此对应音频时间保留null。
+
+`scriptRanges` 是按实际讲话顺序排列的原文范围，可以重复或向后跳；`scriptRange` 仅是这些范围的包围区间，不能把中间跳过的原文当成实际讲话。全段无法定位时，最多尝试两处具有唯一三词锚点的断点，每一部分仍需足够词面匹配，否则保留未定位；`alignmentPart` 区分各部分。
+
+相邻连续差异保存为短语范围；混合插入/删除/替换的 `operation` 为 `difference`，避免把多个等价编辑路径中的某一条冒充确定的逐词对应。`correspondence` 的 `exact-word` 只表示规范化词面一致，`difference-span` 表示不确定的差异范围，`unlocated` 表示无法定位，不表示语义正确性。多词范围保留每条真实时间记录；只有词尾时使用 `word-end` 并保持起点null。后续声音核对不能把差异短语内的任意词配对当成精确依据。
+
+非final快照的 `evidenceEnd` 为有效稳定前缀的原始UTF-16长度，`evidenceState` 为stable或partial；只用完整稳定词对齐，变化中的尾部保留实际文字及可用时间，但以unlocated/partial标明，不能参与候选依据。final使用完整文字，evidenceState为final。映射保留provisional，新增同名evidenceState区分稳定前缀和尾部。稳定讲稿差异需在同一对齐段内有前后稳定匹配词；前缀结尾不当作漏读，只有final推进已完成的讲稿位置。非final的算法issues也标为provisional/stable；修订或回撤替换旧候选和映射，缺少有效稳定前缀时不生成实时标记。
+
+页面 `session.liveIssues` 保存当前稳定前缀的重复／犹豫与讲稿差异候选，每次修订替换，取消/错误/新一轮清除，final只写一份顶层issues。liveIssues不作为最终反馈记录导出；其中observedAt是候选首次被页面观察的会话时刻，仅供原有25秒流畅度候选窗口使用，不是音频时间，追加新词不反复刷新它。同一候选定稿后在顶层issues保留该可选observedAt，避免final把旧问题重新变新；缺少该字段的既有最终候选沿用片段endTime。文字修订撤销候选后，活动流畅度提示随下一次渲染更新；曾显示的提醒足迹仍记录当时的提示。临时候选详情同步更新或关闭，不接受练中反馈。
+
+稳定及final差异的severity按逐字/改述模式分别保存为difference/note，类型和不确定语义不变；所有未反馈的待核对候选在视频及下方记录均使用红字、红色背景，不再用note样式覆盖为灰色下划线。红色不代表口误；用户确认的口误用实线和较高字重区分，有意表达/识别错误反馈取消红色。普通稳定前缀下划线仅表示识别状态，不能当作候选标记。重复、犹豫候选与讲稿差异仍分类保存，讲稿差异不会单独触发重复/流畅度提醒。遗漏文字只在核对列表出现，不插入字幕。练后 `issues[].feedback` 可为 `intentional / asr-error / confirmed-slip / null`，`resultId/revision` 将反馈限定在具体修订的具体候选；顶层 `issues` 保存用户反馈，对齐快照内的 `issues` 仅保存算法差异。反馈不修改ASR、计词或后续提示策略。关闭语调与流畅度会立即清除实时候选；暂停/延后提醒仍只作用于提示，不清除字幕观测。提醒足迹原有开关和反馈独立保持不变。空final仍可导出，但不覆盖页面最后一个有文字的对齐状态。
+
 ## 共享语音 worker
 
 实现：[speech-worker.mjs](../stagecue/shared/runtime/speech-worker.mjs)。调用路径从 [assets.mjs](../stagecue/shared/runtime/assets.mjs) 读取。
@@ -197,6 +217,7 @@
 | `captions`                                 | 本机流式路径各resultId的最新完整快照，含稳定词数与时间来源；失败后可能保留非final快照，仅留作核对，失效语段不计入语速。其他路径为空数组 |
 | `cues`                                     | 已展示的提醒及 `time`、`feedback` 等现有字段                                  |
 | `issues`                                   | 文本候选、文字偏移、片段级 `time/endTime`、用户反馈；片段时间不是精确词时间戳 |
+| `script / scriptAlignments`                | 本轮讲稿、范围及最新修订的原文—实际转写—可用音频时间映射；详见实时讲稿合同 |
 | `metrics`                                  | 约每秒记录 `time/rate/rateCoverage/rateReason/rateWindowStart/rateWindowEnd/rateAge/processingLag/canCue/canStart`、`trendRate/trendCoverage/trendReason/trendWindowStart/trendWindowEnd/trendAge`、`fast` 和 `pose`；不可用rate/trendRate为null，趋势图在此断开 |
 | `pace`                                     | `unit/measure/counting/currentWindowSeconds/trendWindowSeconds/windowEnd/fastWindowSeconds/summary`；`windowEnd=count-supported-audio-boundary`，注明英文书写词规则、含停顿口径及整轮可用性 |
 | `limitations`                              | 当前四条能力限制说明                                                          |

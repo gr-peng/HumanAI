@@ -1,53 +1,6 @@
 import { quantile } from '../shared/math.mjs';
 import { resample } from '../shared/audio.mjs';
-import { tokens } from '../shared/text.mjs';
-export class ScriptGuide {
-  constructor(script = '', language = 'english') {
-    this.language = language;
-    this.script = tokens(script, language);
-    this.cursor = 0;
-  }
-  preview(text) {
-    const cursor = this.cursor;
-    try {
-      return this.compare(text);
-    } finally {
-      this.cursor = cursor;
-    }
-  }
-  compare(text) {
-    const said = tokens(text, this.language),
-      ref = this.script;
-    if (said.length < 3 || ref.length < 3) return [];
-    let best = null;
-    const first = Math.max(0, this.cursor - 10),
-      last = Math.min(ref.length - said.length, this.cursor + 100);
-    for (let start = first; start <= last; start++) {
-      let matches = 0;
-      for (let i = 0; i < said.length; i++) if (said[i].key === ref[start + i]?.key) matches++;
-      if (!best || matches > best.matches) best = { start, matches };
-    }
-    if (!best || best.matches < 3 || best.matches / said.length < 0.7) return [];
-    this.cursor = best.start + said.length;
-    const issues = [];
-    for (let i = 1; i < said.length - 1; i++)
-      if (
-        said[i].key !== ref[best.start + i].key &&
-        said[i - 1].key === ref[best.start + i - 1].key &&
-        said[i + 1].key === ref[best.start + i + 1].key
-      ) {
-        issues.push({
-          type: 'script',
-          start: said[i].start,
-          end: said[i].end,
-          quote: said[i].text,
-          expected: ref[best.start + i].text,
-          message: `与讲稿不同：讲稿为「${ref[best.start + i].text}」。可能是改述或识别误差`,
-        });
-      }
-    return issues;
-  }
-}
+export { ScriptGuide } from './script-guide.mjs';
 
 export function voiceStats(samples, rate = 16000) {
   const x = resample(samples, rate, 8000),

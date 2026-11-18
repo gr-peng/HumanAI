@@ -3,7 +3,15 @@ import { poseFeatures, paceExplanation } from './tracking.mjs';
 import { clamp } from '../shared/math.mjs';
 import { PoseInput, AudioInput, deviceError } from './sensors.mjs';
 import { speechIssues } from '../shared/text.mjs';
-import { captionCaseHints, captionDisplayText, renderMarkedText } from './transcript.mjs';
+import {
+  captionCaseHints,
+  captionDisplayText,
+  renderMarkedText,
+  alignmentLabel,
+  scriptAudioLabel,
+  renderScriptReview,
+} from './transcript.mjs';
+import { createScriptInput } from './script-input.mjs';
 import {
   createRehearsalState,
   resetRehearsalState,
@@ -17,8 +25,12 @@ import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mj
 import { createDetectionView } from './detection-view.mjs';
 
 const session = createRehearsalState();
+const scriptInput = createScriptInput();
+const transcriptRows = new Map();
 let confirmIssue = null,
+  inspectedLiveIssue = null,
   partialRow = null,
+  partialMarksEnabled = null,
   displayCaseHints = captionCaseHints(),
   displayWarningShown = false;
 const demoScript = `Hello everyone. Today I want to share a simple idea: good technology should help people feel more confident.
@@ -27,14 +39,50 @@ Our tool gives you gentle feedback while you practice. It shows live captions, h
 After recording, you can review each suggestion and choose what to change. The goal is not a perfect performance. The goal is to help you express your own ideas clearly.
 Thank you for listening.`;
 function clearPartial() {
+  if (session.partialSegment) {
+    const resultId = session.partialSegment.resultId || `fallback-${session.partialSegment.start}`;
+    const snapshot = session.reference.snapshots().find((item) => item.resultId === resultId);
+    if (snapshot && snapshot.state !== 'final') session.reference.retract(resultId);
+  }
   partialRow?.remove();
   partialRow = null;
+  partialMarksEnabled = null;
   session.partialSegment = null;
+  session.liveIssues = [];
+  if (inspectedLiveIssue) {
+    $('issueDialog').close();
+    inspectedLiveIssue = null;
+    confirmIssue = null;
+  }
   if ($('liveCaption').classList.contains('provisional')) {
     $('liveCaptionText').replaceChildren();
     $('liveCaption').hidden = true;
   }
   $('liveCaption').classList.remove('provisional');
+  renderScriptStatus();
+}
+function updateScript(segment, final = false) {
+  const resultId = segment.resultId || `fallback-${segment.start}`;
+  const previous = session.reference.snapshots().find((item) => item.resultId === resultId);
+  const snapshot = session.reference.update({
+    ...segment,
+    resultId,
+    revision: segment.revision ?? (previous?.revision ?? 0) + 1,
+    state: final ? 'final' : segment.state || 'partial',
+    timingSource: session.browserMode
+      ? 'browser-result-arrival'
+      : segment.timingSource || 'captured-audio-segment',
+  });
+  renderScriptStatus();
+  return snapshot;
+}
+function renderScriptStatus() {
+  const latest = session.reference.snapshots().findLast((item) => item.transcriptText.trim());
+  $('scriptAlignmentStatus').textContent = latest
+    ? alignmentLabel(latest)
+    : session.reference.describe().text.trim()
+      ? '等待转写以定位讲稿'
+      : '未使用讲稿';
 }
 function showPartial(segment) {
   if (!segment) {
@@ -43,42 +91,85 @@ function showPartial(segment) {
   }
   if (
     !['starting', 'active'].includes(session.phase) ||
-    segment.start < session.committedEnd - 0.001 ||
-    !segment.text?.trim()
+    segment.start < session.committedEnd - 0.001
   )
     return;
   session.partialSegment = segment;
-  const displayedText = captionDisplayText(segment, displayCaseHints);
-  const found =
-    settings().voice && !session.localMode
-      ? [
-          ...speechIssues(segment.text, settings().language),
-          ...session.reference.preview(segment.text),
-        ]
-      : [];
+  const alignment = updateScript(segment);
+  if (!segment.text?.trim()) {
+    clearPartial();
+    return;
+  }
   if (!partialRow) {
     partialRow = document.createElement('div');
     partialRow.className = 'transcript-line provisional';
     partialRow.append(document.createElement('time'), document.createElement('p'));
     $('transcript').append(partialRow);
   }
-  partialRow.firstChild.textContent = `${format(segment.start)} · ${segment.stableText ? '部分稳定' : '临时'}`;
-  const inspect = (issue) => {
-    $('issueDetail').textContent =
-      `临时识别「${issue.quote}」：${issue.message}。整句确认后可标记为有意表达。`;
-    $('markIntentional').hidden = true;
-    confirmIssue = null;
-    $('issueDialog').showModal();
-  };
+  renderPartial(segment, alignment);
+  $('transcriptEmpty').hidden = true;
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+const sameCandidate = (a, b) =>
+  a.resultId === b.resultId &&
+  a.type === b.type &&
+  a.kind === b.kind &&
+  a.start === b.start &&
+  a.end === b.end &&
+  a.quote === b.quote &&
+  a.scriptStart === b.scriptStart &&
+  a.scriptEnd === b.scriptEnd &&
+  a.expected === b.expected;
+
+function renderPartial(segment, alignment) {
+  const displayedText = captionDisplayText(segment, displayCaseHints);
+  const prefixLength = alignment.evidenceEnd || 0;
+  const previous = session.liveIssues;
+  partialMarksEnabled = settings().voice;
+  session.liveIssues =
+    partialMarksEnabled && prefixLength
+      ? [
+          ...speechIssues(segment.text.slice(0, prefixLength), settings().language),
+          ...alignment.issues,
+        ].map((issue) => {
+          const candidate = {
+            ...issue,
+            resultId: alignment.resultId,
+            revision: alignment.revision,
+            provisional: true,
+            evidenceState: 'stable',
+            feedback: null,
+          };
+          // Observation age is separate from audio time. Appending new words must
+          // not indefinitely renew an old candidate in the live coaching panel.
+          candidate.observedAt =
+            previous.find((old) => sameCandidate(old, candidate))?.observedAt ?? now();
+          return candidate;
+        })
+      : [];
+  if (inspectedLiveIssue) {
+    const current = session.liveIssues.find((issue) => sameCandidate(issue, inspectedLiveIssue));
+    if (current) inspectIssue(current);
+    else {
+      $('issueDialog').close();
+      inspectedLiveIssue = null;
+      confirmIssue = null;
+    }
+  }
+  partialRow.firstChild.textContent = `${format(segment.start)} · ${prefixLength ? '部分稳定 · 候选可修订' : '临时'}`;
   const renderPartialText = (target) => {
-    if (!session.localMode) return renderMarkedText(target, displayedText, found, inspect);
-    const prefixLength =
-      segment.stableText && segment.text.startsWith(segment.stableText)
-        ? segment.stableText.length
-        : 0;
+    if (!prefixLength) {
+      target.textContent = displayedText;
+      return;
+    }
     const stable = document.createElement('span');
     stable.className = 'caption-stable';
-    stable.textContent = displayedText.slice(0, prefixLength);
+    renderMarkedText(
+      stable,
+      displayedText.slice(0, prefixLength),
+      session.liveIssues,
+      inspectIssue,
+    );
     target.replaceChildren(stable, document.createTextNode(displayedText.slice(prefixLength)));
   };
   renderPartialText(partialRow.lastChild);
@@ -87,8 +178,6 @@ function showPartial(segment) {
   renderPartialText($('liveCaptionText'));
   $('liveCaption').hidden = false;
   drawOverlays();
-  $('transcriptEmpty').hidden = true;
-  $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 const face = new FaceInput(
   $('cameraVideo'),
@@ -306,56 +395,88 @@ const renderDetection = createDetectionView(
 
 function acceptSegment(segment) {
   if (!['starting', 'active', 'finishing'].includes(session.phase)) return;
+  if (!session.pace.add(segment)) return;
+  const previousLiveIssues = session.liveIssues;
+  const alignment = updateScript(segment, true);
   session.committedEnd = Math.max(session.committedEnd, segment.end);
   const newerPartial =
     session.partialSegment?.start >= segment.end - 0.001 ? session.partialSegment : null;
   if (!newerPartial) clearPartial();
-  if (session.pace.add(segment)) {
-    if (segment.valid === false) {
-      session.lateResultWarning = true;
-      announce('语音识别暂时跟不上收音。已跳过过期片段；数据不足时不会给出语速提醒。');
-    }
-    if (segment.text) {
-      const displayedText = captionDisplayText(segment, displayCaseHints);
-      const line = document.createElement('div');
-      line.className = 'transcript-line';
-      const time = document.createElement('time');
-      time.textContent = format(segment.start);
-      const text = document.createElement('p');
-      const found = settings().voice
-        ? [
-            ...speechIssues(segment.text, settings().language),
-            ...session.reference.compare(segment.text),
-          ].map((x) => ({ ...x, time: segment.start, endTime: segment.end, feedback: null }))
-        : [];
-      session.issues.push(...found);
-      const onSelect = (issue) => {
-        $('markIntentional').hidden = false;
-        $('issueDetail').textContent =
-          `${format(issue.time)}「${issue.quote}」：${issue.message}。这是一条待核对的提示。`;
-        $('markIntentional').textContent = issue.feedback ? '恢复待核对' : '这是有意表达';
-        confirmIssue = () => {
-          issue.feedback = issue.feedback === null ? 'intentional' : null;
-          renderMarkedText(text, displayedText, found, onSelect);
-          if ($('liveCaption').dataset.segment === String(segment.start)) {
-            renderMarkedText($('liveCaptionText'), displayedText, found, onSelect);
-            drawOverlays();
-          }
-        };
-        $('issueDialog').showModal();
-      };
-      renderMarkedText(text, displayedText, found, onSelect);
-      $('liveCaption').dataset.segment = String(segment.start);
-      renderMarkedText($('liveCaptionText'), displayedText, found, onSelect);
-      $('liveCaption').hidden = false;
-      drawOverlays();
-      line.append(time, text);
-      $('transcript').insertBefore(line, partialRow);
-      $('transcriptEmpty').hidden = true;
-      $('transcript').scrollTop = $('transcript').scrollHeight;
-      if (newerPartial) showPartial(newerPartial);
-    }
+  if (segment.valid === false) {
+    session.lateResultWarning = true;
+    announce('语音识别暂时跟不上收音。已跳过过期片段；数据不足时不会给出语速提醒。');
   }
+  if (segment.text) {
+    const displayedText = captionDisplayText(segment, displayCaseHints);
+    const line = document.createElement('div');
+    line.className = 'transcript-line';
+    const time = document.createElement('time');
+    time.textContent = format(segment.start);
+    const text = document.createElement('p');
+    const found = settings().voice
+      ? [...speechIssues(segment.text, settings().language), ...alignment.issues].map((x) => {
+          const issue = {
+            ...x,
+            time: segment.start,
+            endTime: segment.end,
+            feedback: null,
+            resultId: alignment.resultId,
+            revision: alignment.revision,
+          };
+          const live = previousLiveIssues.find((candidate) => sameCandidate(candidate, issue));
+          if (live) issue.observedAt = live.observedAt;
+          return issue;
+        })
+      : [];
+    session.issues.push(...found);
+    transcriptRows.set(alignment.resultId, { text, displayedText, found, segment });
+    renderMarkedText(text, displayedText, found, inspectIssue);
+    $('liveCaption').dataset.segment = String(segment.start);
+    renderMarkedText($('liveCaptionText'), displayedText, found, inspectIssue);
+    $('liveCaption').hidden = false;
+    drawOverlays();
+    line.append(time, text);
+    $('transcript').insertBefore(line, partialRow);
+    $('transcriptEmpty').hidden = true;
+    $('transcript').scrollTop = $('transcript').scrollHeight;
+    if (newerPartial) showPartial(newerPartial);
+  }
+}
+
+function inspectIssue(issue) {
+  inspectedLiveIssue = issue.provisional ? issue : null;
+  const finished = session.phase === 'finished';
+  for (const id of ['markIntentional', 'markAsrError', 'markSlip', 'resetIssue'])
+    $(id).hidden = !finished;
+  const snapshot = session.reference.snapshots().find((item) => item.resultId === issue.resultId);
+  const mapping = snapshot?.mappings.find(
+    (item) =>
+      item.transcript && item.transcript.start <= issue.start && item.transcript.end > issue.start,
+  );
+  const original = Number.isFinite(issue.scriptStart)
+    ? ` 讲稿原文「${session.reference.describe().text.slice(issue.scriptStart, issue.scriptEnd)}」。`
+    : '';
+  $('issueDetail').textContent =
+    `${issue.quote ? `实际转写「${issue.quote}」：` : ''}${issue.message}。${original} ${scriptAudioLabel(issue.kind === 'omission' ? null : mapping?.audio)}；${scriptAudioLabel(snapshot?.segmentAudio)}。`;
+  $('issueFeedbackState').textContent = finished
+    ? `可选核对，仅记录这一处。当前：${{ intentional: '有意表达', 'asr-error': '识别错误', 'confirmed-slip': '已确认口误' }[issue.feedback] || '待核对'}。`
+    : issue.provisional
+      ? '稳定文字中的待核对候选，识别仍可修订；不是已确认口误，结束后可选核对。'
+      : '请继续表达，结束后可选核对这一处；目前不是已确认口误。';
+  confirmIssue = (feedback) => {
+    if (session.phase !== 'finished' || !session.issues.includes(issue)) return;
+    issue.feedback = feedback;
+    const row = transcriptRows.get(issue.resultId);
+    if (row) {
+      renderMarkedText(row.text, row.displayedText, row.found, inspectIssue);
+      if ($('liveCaption').dataset.segment === String(row.segment.start)) {
+        renderMarkedText($('liveCaptionText'), row.displayedText, row.found, inspectIssue);
+        drawOverlays();
+      }
+    }
+    renderScriptReview($('scriptReview'), session.reference, session.issues, inspectIssue);
+  };
+  if (!$('issueDialog').open) $('issueDialog').showModal();
 }
 
 function voiceFeedback(p, t, s) {
@@ -391,18 +512,20 @@ function voiceFeedback(p, t, s) {
     fresh && a.rangeSemitones !== null
       ? `最近片段音高变化约 ${a.rangeSemitones.toFixed(1)} 半音。${flat ? '连续两段变化较少。' : '不判断情绪或表达好坏。'}`
       : '需要足够清晰的人声；不会把安静当作语调问题。';
-  const recent = session.issues.filter((i) => t - i.endTime <= 25 && !i.feedback);
+  const recent = session.issues
+    .filter((i) => i.type !== 'script' && t - (i.observedAt ?? i.endTime) <= 25 && !i.feedback)
+    .concat(session.liveIssues.filter((i) => i.type !== 'script' && t - i.observedAt <= 25));
   $('flowAdvice').textContent = !s.voice
     ? '本轮关闭'
     : session.asrFailed
       ? '字幕不可用 · 暂无法判断'
       : recent.length
         ? `${recent.length} 处待核对`
-        : '没有新的疑似口误';
+        : '没有新的流畅度候选';
   $('flowEvidence').textContent = session.asrFailed
     ? '识别中断，暂不根据旧字幕判断新的重复或自我纠正。'
     : recent.length
-      ? '查看下方红字；点击可标记有意表达。'
+      ? '红字为重复或犹豫待核对候选；稳定文字仍可修订，结束后可核对。'
       : '仅根据已识别文字；犹豫、重复或半截音节可能漏识别，请核对实际发言。';
   if (audio.active && s.voice && flat)
     extra.push({
@@ -418,7 +541,7 @@ function voiceFeedback(p, t, s) {
       type: 'voice',
       priority: 1,
       title: '下一句，给自己一个短停顿',
-      evidence: '字幕出现疑似重复或自我纠正。先讲完，再核对红字。',
+      evidence: '字幕出现疑似重复或自我纠正；稳定文字仍可修订。先讲完，再核对候选片段。',
     });
   if (camera.active && s.head && session.headState?.tilted && t - session.poseAt < 1)
     extra.push({
@@ -458,7 +581,13 @@ async function start() {
   }
   const epoch = ++session.generation;
   announce('');
-  resetRehearsalState(session, settings(), $('referenceScript').value);
+  scriptInput.cancelImport();
+  resetRehearsalState(session, settings(), $('referenceScript').value, scriptInput.options());
+  transcriptRows.clear();
+  $('scriptReview').replaceChildren();
+  $('scriptReviewPanel').hidden = true;
+  $('issueDialog').close();
+  confirmIssue = null;
   displayCaseHints = captionCaseHints($('referenceScript').value);
   displayWarningShown = false;
   clearPartial();
@@ -557,6 +686,10 @@ function finishReview() {
   status('camera', 'off', '已关闭');
   status('audio', 'off', '已关闭');
   view.renderReview();
+  $('issueDialog').close();
+  confirmIssue = null;
+  $('scriptReviewPanel').hidden = !session.reference.describe().text.trim();
+  renderScriptReview($('scriptReview'), session.reference, session.issues, inspectIssue);
   render();
 }
 
@@ -577,6 +710,11 @@ function render() {
     p.fast.reliable = p.fast.canCue = false;
     p.fast.reason = 'error';
     p.fast.evidenceState = 'unavailable';
+  }
+  if (partialRow && session.partialSegment && partialMarksEnabled !== s.voice) {
+    const resultId = session.partialSegment.resultId || `fallback-${session.partialSegment.start}`;
+    const alignment = session.reference.snapshots().find((item) => item.resultId === resultId);
+    if (alignment) renderPartial(session.partialSegment, alignment);
   }
   const extraCandidates = voiceFeedback(p, t, s);
   const needsFace = s.smile || s.showDetection || s.pace || !$('liveCaption').hidden;
@@ -808,15 +946,26 @@ for (const id of [
 $('help').addEventListener('click', () => $('helpDialog').showModal());
 for (const id of ['closeHelp', 'gotIt'])
   $(id).addEventListener('click', () => $('helpDialog').close());
-$('markIntentional').onclick = () => {
-  confirmIssue?.();
-  confirmIssue = null;
-  $('issueDialog').close();
-};
+for (const [id, feedback] of [
+  ['markIntentional', 'intentional'],
+  ['markAsrError', 'asr-error'],
+  ['markSlip', 'confirmed-slip'],
+  ['resetIssue', null],
+])
+  $(id).onclick = () => {
+    confirmIssue?.(feedback);
+    confirmIssue = null;
+    $('issueDialog').close();
+  };
 $('closeIssue').onclick = () => {
   $('issueDialog').close();
   confirmIssue = null;
+  inspectedLiveIssue = null;
 };
+$('issueDialog').addEventListener('cancel', () => {
+  inspectedLiveIssue = null;
+  confirmIssue = null;
+});
 $('export').addEventListener('click', () => {
   const data = sessionReport(session);
   const url = URL.createObjectURL(
@@ -833,6 +982,7 @@ document.addEventListener('visibilitychange', () => {
     stop('页面已进入后台，本轮已结束，摄像头和麦克风已关闭。');
 });
 addEventListener('pagehide', () => {
+  scriptInput.cancelImport();
   session.generation++;
   face.stop();
   camera.stop();
@@ -857,9 +1007,9 @@ fetch('/api/status')
   .catch(() => announce('无法连接本机服务，请重新启动 StageCue。'));
 
 $('loadDemoScript').onclick = () => {
-  $('referenceScript').value = demoScript;
+  scriptInput.setText(demoScript);
   $('language').value = 'english';
-  announce('讲稿已填入。可以故意把 simple 读成 small，或说 I I want，观察疑似口误红字。');
+  announce('讲稿已填入。可把 simple 读成 small，或说 I I want，观察稳定文字中的实时待核对候选。');
 };
 function captionPrivacy() {
   const online = $('captionProvider').value === 'browser';

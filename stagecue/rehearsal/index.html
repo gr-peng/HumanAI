@@ -207,7 +207,7 @@
           </section>
           <section class="transcript-panel">
             <div class="section-top">
-              <h2>实时字幕 <span class="section-sub">本地转写 · 疑似口误标红</span></h2>
+              <h2>实时字幕 <span class="section-sub">实际转写 · 分级候选</span></h2>
               <span id="asrBadge" class="small-muted">增量字幕 · 临时结果可能修订</span>
             </div>
             <p id="transcriptEmpty" class="empty-copy">
@@ -215,8 +215,16 @@
             </p>
             <div id="transcript" class="transcript" aria-live="off"></div>
             <p id="issueHint" class="issue-hint">
-              红色表示待核对；点击红字查看依据，也可标记为有意表达。半截音节可能被转写忽略。
+              红字为待核对候选，不等于口误；讲稿差异与重复／犹豫统一标红，随识别修订更新。普通下划线仅表示识别稳定前缀，未稳定尾部暂不标记。结束后可选反馈。
             </p>
+            <p id="scriptAlignmentStatus" class="small-muted" aria-live="polite">未使用讲稿</p>
+            <details id="scriptReviewPanel" hidden>
+              <summary>讲稿与实际转写核对</summary>
+              <p class="small-muted">
+                词面差异可能来自改述或识别错误。时间只显示识别器实际提供的信息；本记录不含录音。
+              </p>
+              <div id="scriptReview"></div>
+            </details>
           </section>
         </section>
         <aside class="sidebar">
@@ -274,9 +282,33 @@
                 >可选讲稿<textarea
                   id="referenceScript"
                   maxlength="15000"
-                  placeholder="粘贴本轮讲稿，辅助发现疑似错词。留空可脱稿练习。"
-                ></textarea></label
-              ><button id="loadDemoScript" type="button" class="text-button">
+                  placeholder="粘贴英文讲稿，或导入后在此检查、修改。留空可脱稿练习。"
+                ></textarea>
+              </label>
+              <label class="script-file" for="scriptFile"
+                >导入 TXT / DOCX（可选）
+                <input id="scriptFile" type="file" accept=".txt,.docx" />
+              </label>
+              <p id="scriptImportStatus" class="small-muted" role="status"></p>
+              <details class="script-options">
+                <summary>讲稿模式与范围（可选）</summary>
+                <div class="field-row">
+                  <label for="scriptMode">比较方式</label>
+                  <select id="scriptMode">
+                    <option value="paraphrase" selected>允许改述</option>
+                    <option value="verbatim">逐字练稿</option>
+                  </select>
+                </div>
+                <p class="small-muted">
+                  两种模式的待核对候选都会标红。允许改述时，讲稿差异仅供核对，可保留自己的表达；不判断语义是否相同。
+                </p>
+                <button id="useScriptSelection" type="button" class="text-button">
+                  仅练选中文字
+                </button>
+                <button id="useFullScript" type="button" class="text-button">练习全文</button>
+                <p id="scriptScopeStatus" class="small-muted"></p>
+              </details>
+              <button id="loadDemoScript" type="button" class="text-button">
                 填入一分钟英文讲稿
               </button>
             </fieldset>
@@ -314,7 +346,8 @@
             </div>
             <div class="goal">
               <label class="switch-label"
-                ><span><strong>语调与流畅度</strong><small>提醒重音变化，标注疑似口误</small></span
+                ><span
+                  ><strong>语调与流畅度</strong><small>提醒重音变化，标注待核对片段</small></span
                 ><input id="goalVoice" type="checkbox" role="switch" checked
               /></label>
             </div>
@@ -414,9 +447,13 @@
       <p class="eyebrow">YOUR WORDS, YOUR CALL</p>
       <h2>核对这处表达</h2>
       <p id="issueDetail"></p>
+      <p id="issueFeedbackState" class="small-muted"></p>
       <div class="instruction-actions">
         <button id="markIntentional" class="primary">这是有意表达</button
-        ><button id="closeIssue" class="secondary">仅查看，关闭</button>
+        ><button id="markAsrError" class="secondary">识别错误</button>
+        <button id="markSlip" class="secondary">确认口误</button>
+        <button id="resetIssue" class="secondary">恢复待核对</button>
+        <button id="closeIssue" class="secondary">仅查看，关闭</button>
       </div>
     </dialog>
     <script type="module" src="/rehearsal/app.mjs"></script>

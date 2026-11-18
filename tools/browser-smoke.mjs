@@ -10,6 +10,8 @@ import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
 import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
 import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
 import { runRehearsalCaptionLayout } from '../stagecue/tests/rehearsal/caption-layout.browser.mjs';
+import { runRehearsalScript } from '../stagecue/tests/rehearsal/script.browser.mjs';
+import { runRehearsalLiveMarks } from '../stagecue/tests/rehearsal/live-marks.browser.mjs';
 import {
   runRehearsalPace,
   runRehearsalBatchedPace,
@@ -178,6 +180,24 @@ try {
     report.checks.push(...(await runRehearsalPace(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalBatchedPace(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
+    const before = report.failedRequests.length;
+    report.checks.push(...(await runRehearsalScript(context, base)));
+    const expected = report.failedRequests
+      .slice(before)
+      .filter(
+        (request) =>
+          request.url === '/api/rehearsal/script/import?format=docx' && request.status === 400,
+      );
+    assert.equal(
+      expected.length,
+      1,
+      'script import regression exercises one malformed DOCX response',
+    );
+    report.failedRequests.splice(report.failedRequests.indexOf(expected[0]), 1);
+  }
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalLiveMarks(context, base)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

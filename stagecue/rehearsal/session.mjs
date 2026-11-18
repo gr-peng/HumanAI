@@ -30,6 +30,7 @@ export function createRehearsalState() {
     headState: null,
     reference: new ScriptGuide(),
     issues: [],
+    liveIssues: [],
     voiceWindows: [],
     lastPoints: null,
     faceState: { status: 'off' },
@@ -45,7 +46,7 @@ export function createRehearsalState() {
 }
 
 // Preserve the original per-round reset list: device lifecycle is coordinated by app.mjs.
-export function resetRehearsalState(session, settings, script) {
+export function resetRehearsalState(session, settings, script, scriptOptions = {}) {
   session.startTime = null;
   session.endTime = 0;
   session.startedAt = null;
@@ -64,8 +65,9 @@ export function resetRehearsalState(session, settings, script) {
   session.head = new HeadCoach();
   session.headState = null;
   session.issues = [];
+  session.liveIssues = [];
   session.voiceWindows = [];
-  session.reference = new ScriptGuide(script, settings.language);
+  session.reference = new ScriptGuide(script, settings.language, scriptOptions);
   session.faceFailed = false;
   session.lastPoints = null;
   session.faceState = { status: 'off' };
@@ -93,6 +95,8 @@ export function sessionReport(session) {
     settings: session.settingsHistory,
     segments: session.pace.segments,
     captions: [...session.captionResults.values()],
+    script: session.reference.describe(),
+    scriptAlignments: session.reference.snapshots(),
     cues: session.cues,
     issues: session.issues,
     metrics: session.metricHistory,
@@ -109,6 +113,8 @@ export function sessionReport(session) {
     limitations: [
       'ASR-derived rate and disfluency candidates; not manually verified',
       'Partial syllables may be omitted by ASR',
+      'Script alignment compares words, not intended meaning or pronunciation',
+      'Missing word times remain null; token starts do not provide word ends',
       'Rule-based geometry and optional smile coefficients; not an emotion assessment',
       'No raw audio or video included',
     ],
