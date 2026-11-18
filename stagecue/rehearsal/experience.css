@@ -88,12 +88,65 @@
   cursor: pointer;
 }
 
+.speech-mark.fluency-candidate,
+.speech-mark.script-difference {
+  color: #a63732;
+  background: #fbe9e5;
+  border-color: #bd564d;
+}
+
+.speech-mark.confirmed {
+  color: #a63732;
+  background: #fbe9e5;
+  border-color: #bd564d;
+  border-bottom-style: solid;
+  font-weight: 600;
+}
+
 .speech-mark.dismissed {
-  background: transparent;
   color: inherit;
+  background: transparent;
+  text-decoration: none;
   border-color: #a6b39a;
-  text-decoration: line-through;
-  text-decoration-color: #a6b39a;
+}
+
+.script-file {
+  display: block;
+  font-size: 12px;
+  margin: 8px 0;
+}
+
+.script-file input {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.script-comparison {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.script-comparison li,
+.script-review-issue {
+  margin-bottom: 6px;
+}
+
+.script-review-issue {
+  display: block;
+  text-align: left;
+}
+
+.script-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+  font: inherit;
 }
 
 .transcript-panel .section-top {
@@ -254,7 +307,13 @@
 
 .live-caption .speech-mark {
   background: #65312c;
-  color: #ffe4d8;
+  color: #ffb4ad;
+  border-color: #f6a19a;
+}
+
+.live-caption .speech-mark.confirmed {
+  background: #65312c;
+  color: #ffb4ad;
   border-color: #f6a19a;
 }
 
@@ -401,9 +460,6 @@
 .detection-failure {
   border-left: 3px solid #b88346;
   padding-left: 9px;
-}
-.detection-values {
-  font-variant-numeric: tabular-nums;
 }
 /* Pace trends share the rehearsal audio clock; gaps stay visible in the plot. */
 #reviewTrend {

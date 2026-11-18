@@ -3,7 +3,15 @@ import { poseFeatures, paceExplanation } from './tracking.mjs';
 import { clamp } from '../shared/math.mjs';
 import { PoseInput, AudioInput, deviceError } from './sensors.mjs';
 import { speechIssues } from '../shared/text.mjs';
-import { captionCaseHints, captionDisplayText, renderMarkedText } from './transcript.mjs';
+import {
+  captionCaseHints,
+  captionDisplayText,
+  renderMarkedText,
+  alignmentLabel,
+  scriptAudioLabel,
+  renderScriptReview,
+} from './transcript.mjs';
+import { createScriptInput } from './script-input.mjs';
 import {
   createRehearsalState,
   resetRehearsalState,
@@ -11,14 +19,17 @@ import {
   sessionReport,
 } from './session.mjs';
 import { FaceInput } from './face-input.mjs';
-import { BrowserSpeech } from './browser-speech.mjs';
 import { LocalSpeech } from './local-speech.mjs';
 import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mjs';
 import { createDetectionView } from './detection-view.mjs';
 
 const session = createRehearsalState();
+const scriptInput = createScriptInput();
+const transcriptRows = new Map();
 let confirmIssue = null,
+  inspectedLiveIssue = null,
   partialRow = null,
+  partialMarksEnabled = null,
   displayCaseHints = captionCaseHints(),
   displayWarningShown = false;
 const demoScript = `Hello everyone. Today I want to share a simple idea: good technology should help people feel more confident.
@@ -27,14 +38,48 @@ Our tool gives you gentle feedback while you practice. It shows live captions, h
 After recording, you can review each suggestion and choose what to change. The goal is not a perfect performance. The goal is to help you express your own ideas clearly.
 Thank you for listening.`;
 function clearPartial() {
+  if (session.partialSegment) {
+    const resultId = session.partialSegment.resultId || `fallback-${session.partialSegment.start}`;
+    const snapshot = session.reference.snapshots().find((item) => item.resultId === resultId);
+    if (snapshot && snapshot.state !== 'final') session.reference.retract(resultId);
+  }
   partialRow?.remove();
   partialRow = null;
+  partialMarksEnabled = null;
   session.partialSegment = null;
+  session.liveIssues = [];
+  if (inspectedLiveIssue) {
+    $('issueDialog').close();
+    inspectedLiveIssue = null;
+    confirmIssue = null;
+  }
   if ($('liveCaption').classList.contains('provisional')) {
     $('liveCaptionText').replaceChildren();
     $('liveCaption').hidden = true;
   }
   $('liveCaption').classList.remove('provisional');
+  renderScriptStatus();
+}
+function updateScript(segment, final = false) {
+  const resultId = segment.resultId || `fallback-${segment.start}`;
+  const previous = session.reference.snapshots().find((item) => item.resultId === resultId);
+  const snapshot = session.reference.update({
+    ...segment,
+    resultId,
+    revision: segment.revision ?? (previous?.revision ?? 0) + 1,
+    state: final ? 'final' : segment.state || 'partial',
+    timingSource: segment.timingSource || 'captured-audio-segment',
+  });
+  renderScriptStatus();
+  return snapshot;
+}
+function renderScriptStatus() {
+  const latest = session.reference.snapshots().findLast((item) => item.transcriptText.trim());
+  $('scriptAlignmentStatus').textContent = latest
+    ? alignmentLabel(latest)
+    : session.reference.describe().text.trim()
+      ? '等待转写以定位讲稿'
+      : '未使用讲稿';
 }
 function showPartial(segment) {
   if (!segment) {
@@ -43,42 +88,85 @@ function showPartial(segment) {
   }
   if (
     !['starting', 'active'].includes(session.phase) ||
-    segment.start < session.committedEnd - 0.001 ||
-    !segment.text?.trim()
+    segment.start < session.committedEnd - 0.001
   )
     return;
   session.partialSegment = segment;
-  const displayedText = captionDisplayText(segment, displayCaseHints);
-  const found =
-    settings().voice && !session.localMode
-      ? [
-          ...speechIssues(segment.text, settings().language),
-          ...session.reference.preview(segment.text),
-        ]
-      : [];
+  const alignment = updateScript(segment);
+  if (!segment.text?.trim()) {
+    clearPartial();
+    return;
+  }
   if (!partialRow) {
     partialRow = document.createElement('div');
     partialRow.className = 'transcript-line provisional';
     partialRow.append(document.createElement('time'), document.createElement('p'));
     $('transcript').append(partialRow);
   }
-  partialRow.firstChild.textContent = `${format(segment.start)} · ${segment.stableText ? '部分稳定' : '临时'}`;
-  const inspect = (issue) => {
-    $('issueDetail').textContent =
-      `临时识别「${issue.quote}」：${issue.message}。整句确认后可标记为有意表达。`;
-    $('markIntentional').hidden = true;
-    confirmIssue = null;
-    $('issueDialog').showModal();
-  };
+  renderPartial(segment, alignment);
+  $('transcriptEmpty').hidden = true;
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+const sameCandidate = (a, b) =>
+  a.resultId === b.resultId &&
+  a.type === b.type &&
+  a.kind === b.kind &&
+  a.start === b.start &&
+  a.end === b.end &&
+  a.quote === b.quote &&
+  a.scriptStart === b.scriptStart &&
+  a.scriptEnd === b.scriptEnd &&
+  a.expected === b.expected;
+
+function renderPartial(segment, alignment) {
+  const displayedText = captionDisplayText(segment, displayCaseHints);
+  const prefixLength = alignment.evidenceEnd || 0;
+  const previous = session.liveIssues;
+  partialMarksEnabled = settings().voice;
+  session.liveIssues =
+    partialMarksEnabled && prefixLength
+      ? [
+          ...speechIssues(segment.text.slice(0, prefixLength), settings().language),
+          ...alignment.issues,
+        ].map((issue) => {
+          const candidate = {
+            ...issue,
+            resultId: alignment.resultId,
+            revision: alignment.revision,
+            provisional: true,
+            evidenceState: 'stable',
+            feedback: null,
+          };
+          // Observation age is separate from audio time. Appending new words must
+          // not indefinitely renew an old candidate in the live coaching panel.
+          candidate.observedAt =
+            previous.find((old) => sameCandidate(old, candidate))?.observedAt ?? now();
+          return candidate;
+        })
+      : [];
+  if (inspectedLiveIssue) {
+    const current = session.liveIssues.find((issue) => sameCandidate(issue, inspectedLiveIssue));
+    if (current) inspectIssue(current);
+    else {
+      $('issueDialog').close();
+      inspectedLiveIssue = null;
+      confirmIssue = null;
+    }
+  }
+  partialRow.firstChild.textContent = `${format(segment.start)} · ${prefixLength ? '部分稳定 · 候选可修订' : '临时'}`;
   const renderPartialText = (target) => {
-    if (!session.localMode) return renderMarkedText(target, displayedText, found, inspect);
-    const prefixLength =
-      segment.stableText && segment.text.startsWith(segment.stableText)
-        ? segment.stableText.length
-        : 0;
+    if (!prefixLength) {
+      target.textContent = displayedText;
+      return;
+    }
     const stable = document.createElement('span');
     stable.className = 'caption-stable';
-    stable.textContent = displayedText.slice(0, prefixLength);
+    renderMarkedText(
+      stable,
+      displayedText.slice(0, prefixLength),
+      session.liveIssues,
+      inspectIssue,
+    );
     target.replaceChildren(stable, document.createTextNode(displayedText.slice(prefixLength)));
   };
   renderPartialText(partialRow.lastChild);
@@ -87,8 +175,6 @@ function showPartial(segment) {
   renderPartialText($('liveCaptionText'));
   $('liveCaption').hidden = false;
   drawOverlays();
-  $('transcriptEmpty').hidden = true;
-  $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 const face = new FaceInput(
   $('cameraVideo'),
@@ -100,23 +186,9 @@ const face = new FaceInput(
 );
 const now = () => sessionTime(session);
 function observeInput(event) {
-  // Online recognition has its own status; AudioInput still supplies local levels.
-  if (event.kind === 'asr' && (session.browserMode || session.localMode)) return;
+  // LocalSpeech supplies ASR status; AudioInput still supplies local levels.
+  if (event.kind === 'asr') return;
   observe(session.diagnostics, event, now());
-}
-function observeBrowserResult(segment) {
-  if (!segment) return;
-  observe(
-    session.diagnostics,
-    {
-      kind: 'asr',
-      status: segment.valid === false ? 'error' : 'active',
-      at: performance.now(),
-      inferenceMs: null,
-      measurements: { start: segment.start, end: segment.end, resultAt: performance.now() },
-    },
-    now(),
-  );
 }
 const announce = (message) => {
   $('notice').textContent = message;
@@ -124,7 +196,7 @@ const announce = (message) => {
 };
 function settings() {
   return {
-    captionProvider: $('captionProvider').value,
+    captionProvider: 'streaming',
     language: 'english',
     unit: '词/分',
     minRate: Number($('minRate').value),
@@ -154,30 +226,12 @@ function status(kind, state, text) {
   el.textContent = text;
   el.classList.toggle('error', state === 'error');
   if (state === 'error') announce(text);
-  if (kind === 'audio' && state === 'error' && session.browserMode && !audio.active)
-    browserSpeech.cancel();
-  if (kind === 'audio' && session.localMode) {
-    if (state === 'error' && !audio.active) {
-      cancelLocalSpeech();
-      session.asrFailed = true;
-      session.lateResultWarning = true;
-    }
-    return;
+  if (kind === 'audio' && state === 'error' && !audio.active) {
+    cancelLocalSpeech();
+    session.asrFailed = true;
+    session.lateResultWarning = true;
+    $('asrBadge').textContent = '英文字幕已暂停';
   }
-  if (kind === 'audio' && session.browserMode) {
-    $('asrBadge').textContent =
-      state === 'error' ? '在线语音暂不可用' : '浏览器流式 · 在线语音服务';
-    return;
-  }
-  if (kind === 'audio')
-    $('asrBadge').textContent =
-      state === 'transcribing'
-        ? '增量识别 · 临时文字可能修订'
-        : state === 'active'
-          ? '约 1.2 秒采样 · 延迟取决于本机推理'
-          : state === 'error'
-            ? '语音检测已暂停'
-            : '本机识别';
 }
 const camera = new PoseInput($('cameraVideo'), {
   now,
@@ -209,7 +263,6 @@ const audio = new AudioInput({
       bar.style.background = amount > 0.05 ? '#6b914d' : '#b5c5ae';
     });
   },
-  onPartial: showPartial,
   onSamples: (samples, position) => {
     if (session.localMode) localSpeech.feed(samples, position);
   },
@@ -218,26 +271,6 @@ const audio = new AudioInput({
       session.voiceWindows.push({ ...segment.acoustics, start: segment.start, end: segment.end });
       session.voiceWindows = session.voiceWindows.slice(-3);
     }
-    if (!session.browserMode && !session.localMode) acceptSegment(segment);
-  },
-});
-const browserSpeech = new BrowserSpeech({
-  now,
-  onPartial: (segment) => {
-    observeBrowserResult(segment);
-    showPartial(segment);
-  },
-  onResult: (segment) => {
-    observeBrowserResult(segment);
-    acceptSegment(segment);
-  },
-  onStatus: (s, t) => {
-    observe(
-      session.diagnostics,
-      { kind: 'asr', status: s, at: performance.now(), message: t },
-      now(),
-    );
-    status('audio', s, t);
   },
 });
 const localSpeech = new LocalSpeech({
@@ -267,7 +300,7 @@ const localSpeech = new LocalSpeech({
     if (state === 'error') {
       session.lateResultWarning = true;
       clearPartial();
-      announce(`${message} 可结束本轮后选择备用字幕；不会自动启用在线语音。`);
+      announce(`${message} 请检查本机服务，结束本轮后重试。`);
     }
   },
   onObservation: (event) => observe(session.diagnostics, event, now()),
@@ -306,56 +339,88 @@ const renderDetection = createDetectionView(
 
 function acceptSegment(segment) {
   if (!['starting', 'active', 'finishing'].includes(session.phase)) return;
+  if (!session.pace.add(segment)) return;
+  const previousLiveIssues = session.liveIssues;
+  const alignment = updateScript(segment, true);
   session.committedEnd = Math.max(session.committedEnd, segment.end);
   const newerPartial =
     session.partialSegment?.start >= segment.end - 0.001 ? session.partialSegment : null;
   if (!newerPartial) clearPartial();
-  if (session.pace.add(segment)) {
-    if (segment.valid === false) {
-      session.lateResultWarning = true;
-      announce('语音识别暂时跟不上收音。已跳过过期片段；数据不足时不会给出语速提醒。');
-    }
-    if (segment.text) {
-      const displayedText = captionDisplayText(segment, displayCaseHints);
-      const line = document.createElement('div');
-      line.className = 'transcript-line';
-      const time = document.createElement('time');
-      time.textContent = format(segment.start);
-      const text = document.createElement('p');
-      const found = settings().voice
-        ? [
-            ...speechIssues(segment.text, settings().language),
-            ...session.reference.compare(segment.text),
-          ].map((x) => ({ ...x, time: segment.start, endTime: segment.end, feedback: null }))
-        : [];
-      session.issues.push(...found);
-      const onSelect = (issue) => {
-        $('markIntentional').hidden = false;
-        $('issueDetail').textContent =
-          `${format(issue.time)}「${issue.quote}」：${issue.message}。这是一条待核对的提示。`;
-        $('markIntentional').textContent = issue.feedback ? '恢复待核对' : '这是有意表达';
-        confirmIssue = () => {
-          issue.feedback = issue.feedback === null ? 'intentional' : null;
-          renderMarkedText(text, displayedText, found, onSelect);
-          if ($('liveCaption').dataset.segment === String(segment.start)) {
-            renderMarkedText($('liveCaptionText'), displayedText, found, onSelect);
-            drawOverlays();
-          }
-        };
-        $('issueDialog').showModal();
-      };
-      renderMarkedText(text, displayedText, found, onSelect);
-      $('liveCaption').dataset.segment = String(segment.start);
-      renderMarkedText($('liveCaptionText'), displayedText, found, onSelect);
-      $('liveCaption').hidden = false;
-      drawOverlays();
-      line.append(time, text);
-      $('transcript').insertBefore(line, partialRow);
-      $('transcriptEmpty').hidden = true;
-      $('transcript').scrollTop = $('transcript').scrollHeight;
-      if (newerPartial) showPartial(newerPartial);
-    }
+  if (segment.valid === false) {
+    session.lateResultWarning = true;
+    announce('语音识别暂时跟不上收音。已跳过过期片段；数据不足时不会给出语速提醒。');
   }
+  if (segment.text) {
+    const displayedText = captionDisplayText(segment, displayCaseHints);
+    const line = document.createElement('div');
+    line.className = 'transcript-line';
+    const time = document.createElement('time');
+    time.textContent = format(segment.start);
+    const text = document.createElement('p');
+    const found = settings().voice
+      ? [...speechIssues(segment.text, settings().language), ...alignment.issues].map((x) => {
+          const issue = {
+            ...x,
+            time: segment.start,
+            endTime: segment.end,
+            feedback: null,
+            resultId: alignment.resultId,
+            revision: alignment.revision,
+          };
+          const live = previousLiveIssues.find((candidate) => sameCandidate(candidate, issue));
+          if (live) issue.observedAt = live.observedAt;
+          return issue;
+        })
+      : [];
+    session.issues.push(...found);
+    transcriptRows.set(alignment.resultId, { text, displayedText, found, segment });
+    renderMarkedText(text, displayedText, found, inspectIssue);
+    $('liveCaption').dataset.segment = String(segment.start);
+    renderMarkedText($('liveCaptionText'), displayedText, found, inspectIssue);
+    $('liveCaption').hidden = false;
+    drawOverlays();
+    line.append(time, text);
+    $('transcript').insertBefore(line, partialRow);
+    $('transcriptEmpty').hidden = true;
+    $('transcript').scrollTop = $('transcript').scrollHeight;
+    if (newerPartial) showPartial(newerPartial);
+  }
+}
+
+function inspectIssue(issue) {
+  inspectedLiveIssue = issue.provisional ? issue : null;
+  const finished = session.phase === 'finished';
+  for (const id of ['markIntentional', 'markAsrError', 'markSlip', 'resetIssue'])
+    $(id).hidden = !finished;
+  const snapshot = session.reference.snapshots().find((item) => item.resultId === issue.resultId);
+  const mapping = snapshot?.mappings.find(
+    (item) =>
+      item.transcript && item.transcript.start <= issue.start && item.transcript.end > issue.start,
+  );
+  const original = Number.isFinite(issue.scriptStart)
+    ? ` 讲稿原文「${session.reference.describe().text.slice(issue.scriptStart, issue.scriptEnd)}」。`
+    : '';
+  $('issueDetail').textContent =
+    `${issue.quote ? `实际转写「${issue.quote}」：` : ''}${issue.message}。${original} ${scriptAudioLabel(issue.kind === 'omission' ? null : mapping?.audio)}；${scriptAudioLabel(snapshot?.segmentAudio)}。`;
+  $('issueFeedbackState').textContent = finished
+    ? `可选核对，仅记录这一处。当前：${{ intentional: '有意表达', 'asr-error': '识别错误', 'confirmed-slip': '已确认口误' }[issue.feedback] || '待核对'}。`
+    : issue.provisional
+      ? '稳定文字中的待核对候选，识别仍可修订；不是已确认口误，结束后可选核对。'
+      : '请继续表达，结束后可选核对这一处；目前不是已确认口误。';
+  confirmIssue = (feedback) => {
+    if (session.phase !== 'finished' || !session.issues.includes(issue)) return;
+    issue.feedback = feedback;
+    const row = transcriptRows.get(issue.resultId);
+    if (row) {
+      renderMarkedText(row.text, row.displayedText, row.found, inspectIssue);
+      if ($('liveCaption').dataset.segment === String(row.segment.start)) {
+        renderMarkedText($('liveCaptionText'), row.displayedText, row.found, inspectIssue);
+        drawOverlays();
+      }
+    }
+    renderScriptReview($('scriptReview'), session.reference, session.issues, inspectIssue);
+  };
+  if (!$('issueDialog').open) $('issueDialog').showModal();
 }
 
 function voiceFeedback(p, t, s) {
@@ -391,18 +456,20 @@ function voiceFeedback(p, t, s) {
     fresh && a.rangeSemitones !== null
       ? `最近片段音高变化约 ${a.rangeSemitones.toFixed(1)} 半音。${flat ? '连续两段变化较少。' : '不判断情绪或表达好坏。'}`
       : '需要足够清晰的人声；不会把安静当作语调问题。';
-  const recent = session.issues.filter((i) => t - i.endTime <= 25 && !i.feedback);
+  const recent = session.issues
+    .filter((i) => i.type !== 'script' && t - (i.observedAt ?? i.endTime) <= 25 && !i.feedback)
+    .concat(session.liveIssues.filter((i) => i.type !== 'script' && t - i.observedAt <= 25));
   $('flowAdvice').textContent = !s.voice
     ? '本轮关闭'
     : session.asrFailed
       ? '字幕不可用 · 暂无法判断'
       : recent.length
         ? `${recent.length} 处待核对`
-        : '没有新的疑似口误';
+        : '没有新的流畅度候选';
   $('flowEvidence').textContent = session.asrFailed
     ? '识别中断，暂不根据旧字幕判断新的重复或自我纠正。'
     : recent.length
-      ? '查看下方红字；点击可标记有意表达。'
+      ? '红字为重复或犹豫待核对候选；稳定文字仍可修订，结束后可核对。'
       : '仅根据已识别文字；犹豫、重复或半截音节可能漏识别，请核对实际发言。';
   if (audio.active && s.voice && flat)
     extra.push({
@@ -418,7 +485,7 @@ function voiceFeedback(p, t, s) {
       type: 'voice',
       priority: 1,
       title: '下一句，给自己一个短停顿',
-      evidence: '字幕出现疑似重复或自我纠正。先讲完，再核对红字。',
+      evidence: '字幕出现疑似重复或自我纠正；稳定文字仍可修订。先讲完，再核对候选片段。',
     });
   if (camera.active && s.head && session.headState?.tilted && t - session.poseAt < 1)
     extra.push({
@@ -446,19 +513,16 @@ async function start() {
     announce('浏览器无法访问设备。请使用 Chrome / Edge 打开 http://127.0.0.1:8793 。');
     return;
   }
-  session.browserMode = $('useMic').checked && settings().captionProvider === 'browser';
-  session.localMode = $('useMic').checked && settings().captionProvider === 'streaming';
-  if (session.browserMode && !$('onlineSpeechConsent').checked) {
-    announce('请先勾选在线语音说明，或选择本地模式。');
-    return;
-  }
-  if (session.browserMode && !browserSpeech.Recognition) {
-    announce('当前浏览器不支持流式识别，请选择本地增量字幕。');
-    return;
-  }
+  session.localMode = $('useMic').checked;
   const epoch = ++session.generation;
   announce('');
+  scriptInput.cancelImport();
   resetRehearsalState(session, settings(), $('referenceScript').value);
+  transcriptRows.clear();
+  $('scriptReview').replaceChildren();
+  $('scriptReviewPanel').hidden = true;
+  $('issueDialog').close();
+  confirmIssue = null;
   displayCaseHints = captionCaseHints($('referenceScript').value);
   displayWarningShown = false;
   clearPartial();
@@ -486,7 +550,7 @@ async function start() {
         (async () => {
           if (kind === 'audio' && session.localMode) await localSpeech.prepare();
           if (epoch !== session.generation) return;
-          await input.start('english', { transcribe: !session.browserMode && !session.localMode });
+          await input.start('english', { transcribe: false });
         })().catch((error) => {
           if (epoch === session.generation && error.name !== 'AbortError')
             status(kind, 'error', deviceError(error, kind === 'camera' ? '摄像头' : '麦克风'));
@@ -506,13 +570,6 @@ async function start() {
     $('emptyText').textContent = '查看连接状态中的原因，调整后再试一次。';
     return;
   }
-  if (session.browserMode && audio.active) {
-    try {
-      browserSpeech.start(settings().language);
-    } catch (error) {
-      status('audio', 'error', error.message);
-    }
-  }
   setPhase('active');
 }
 
@@ -525,7 +582,6 @@ async function stop(message = '') {
   face.stop();
   camera.stop();
   if (wasStarting) {
-    browserSpeech.cancel();
     audio.cancel();
     cancelLocalSpeech();
     setPhase('finished');
@@ -537,7 +593,6 @@ async function stop(message = '') {
   session.finalizing = (async () => {
     const finished = await Promise.all([
       audio.finish(),
-      browserSpeech.finish(),
       session.localMode ? localSpeech.finish() : Promise.resolve({ incomplete: false }),
     ]);
     const incomplete = finished.some((result) => result?.incomplete);
@@ -557,6 +612,10 @@ function finishReview() {
   status('camera', 'off', '已关闭');
   status('audio', 'off', '已关闭');
   view.renderReview();
+  $('issueDialog').close();
+  confirmIssue = null;
+  $('scriptReviewPanel').hidden = !session.reference.describe().text.trim();
+  renderScriptReview($('scriptReview'), session.reference, session.issues, inspectIssue);
   render();
 }
 
@@ -577,6 +636,11 @@ function render() {
     p.fast.reliable = p.fast.canCue = false;
     p.fast.reason = 'error';
     p.fast.evidenceState = 'unavailable';
+  }
+  if (partialRow && session.partialSegment && partialMarksEnabled !== s.voice) {
+    const resultId = session.partialSegment.resultId || `fallback-${session.partialSegment.start}`;
+    const alignment = session.reference.snapshots().find((item) => item.resultId === resultId);
+    if (alignment) renderPartial(session.partialSegment, alignment);
   }
   const extraCandidates = voiceFeedback(p, t, s);
   const needsFace = s.smile || s.showDetection || s.pace || !$('liveCaption').hidden;
@@ -695,7 +759,7 @@ function render() {
   const failure = session.diagnostics.failures.at(-1);
   $('detectionFailure').hidden = !failure;
   $('detectionFailure').textContent = failure
-    ? `本轮最近故障 · ${format(failure.time)} ${{ pose: '身体输入', face: '面部输入', audio: '音频输入', asr: '字幕引擎' }[failure.kind]}：${failure.message}。当前输入状态见下方。`
+    ? `本轮曾出现${{ pose: '身体检测', face: '面部检测', audio: '音频采集', asr: '字幕识别' }[failure.kind]}失败；详情保留在诊断记录中。`
     : '';
   // Keep the failing input in the trace before automatic stop clears device state.
   if (session.phase === 'active') {
@@ -711,7 +775,6 @@ $('start').addEventListener('click', () =>
   start().catch((error) => {
     face.stop();
     camera.stop();
-    browserSpeech.cancel();
     audio.cancel();
     cancelLocalSpeech();
     setPhase('idle');
@@ -808,15 +871,26 @@ for (const id of [
 $('help').addEventListener('click', () => $('helpDialog').showModal());
 for (const id of ['closeHelp', 'gotIt'])
   $(id).addEventListener('click', () => $('helpDialog').close());
-$('markIntentional').onclick = () => {
-  confirmIssue?.();
-  confirmIssue = null;
-  $('issueDialog').close();
-};
+for (const [id, feedback] of [
+  ['markIntentional', 'intentional'],
+  ['markAsrError', 'asr-error'],
+  ['markSlip', 'confirmed-slip'],
+  ['resetIssue', null],
+])
+  $(id).onclick = () => {
+    confirmIssue?.(feedback);
+    confirmIssue = null;
+    $('issueDialog').close();
+  };
 $('closeIssue').onclick = () => {
   $('issueDialog').close();
   confirmIssue = null;
+  inspectedLiveIssue = null;
 };
+$('issueDialog').addEventListener('cancel', () => {
+  inspectedLiveIssue = null;
+  confirmIssue = null;
+});
 $('export').addEventListener('click', () => {
   const data = sessionReport(session);
   const url = URL.createObjectURL(
@@ -833,10 +907,10 @@ document.addEventListener('visibilitychange', () => {
     stop('页面已进入后台，本轮已结束，摄像头和麦克风已关闭。');
 });
 addEventListener('pagehide', () => {
+  scriptInput.cancelImport();
   session.generation++;
   face.stop();
   camera.stop();
-  browserSpeech.cancel();
   audio.cancel();
   cancelLocalSpeech();
 });
@@ -857,42 +931,24 @@ fetch('/api/status')
   .catch(() => announce('无法连接本机服务，请重新启动 StageCue。'));
 
 $('loadDemoScript').onclick = () => {
-  $('referenceScript').value = demoScript;
-  $('language').value = 'english';
-  announce('讲稿已填入。可以故意把 simple 读成 small，或说 I I want，观察疑似口误红字。');
+  scriptInput.setText(demoScript);
+  announce('讲稿已填入。可把 simple 读成 small，或说 I I want，观察稳定文字中的实时待核对候选。');
 };
-function captionPrivacy() {
-  const online = $('captionProvider').value === 'browser';
-  $('onlineSpeechNotice').hidden = !online;
-  $('speechServiceStatus').hidden = $('captionProvider').value !== 'streaming';
-  $('livePrivacyBadge').textContent = online ? '在线语音可选 · 画面本地' : '本机处理';
-  $('livePrivacyText').textContent = online
-    ? '开启在线字幕后，麦克风音频由浏览器语音服务处理。画面仍在本机。'
-    : '音视频只在本机内存处理。结束练习后释放设备。';
-  if (['idle', 'finished'].includes(session.phase))
-    $('emptyText').textContent = online
-      ? '浏览器流式识别需联网；开始前请阅读并勾选在线语音说明。'
-      : '开启摄像头与麦克风开始练习，画面与声音不会上传，也不会自动保存。';
-}
-$('captionProvider').onchange = captionPrivacy;
-captionPrivacy();
 async function checkSpeechService() {
-  if (!['idle', 'finished'].includes(session.phase) || $('captionProvider').value !== 'streaming')
-    return;
+  if (!['idle', 'finished'].includes(session.phase)) return;
   try {
     const response = await fetch('/api/rehearsal/speech/status');
     const service = await response.json();
     if (!['idle', 'finished'].includes(session.phase)) return;
     $('speechServiceStatus').textContent =
       service.state === 'ready'
-        ? '本机英文字幕已就绪 · 临时文字会修订，稳定部分仍需核对'
+        ? '本机英文字幕已就绪'
         : service.state === 'error'
-          ? `本机英文字幕不可用：${service.message}。可选择备用字幕。`
+          ? `本机英文字幕不可用：${service.message}`
           : '正在加载本机英文字幕模型…';
     if (service.state === 'loading') setTimeout(checkSpeechService, 750);
   } catch {
-    $('speechServiceStatus').textContent =
-      '无法连接本机英文字幕服务，请检查启动终端或选择备用字幕。';
+    $('speechServiceStatus').textContent = '无法连接本机英文字幕服务，请检查启动终端。';
   }
 }
 checkSpeechService();

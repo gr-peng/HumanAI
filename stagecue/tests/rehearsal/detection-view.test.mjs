@@ -1,6 +1,126 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawDetections } from '../../rehearsal/detection-view.mjs';
+import {
+  drawDetections,
+  detectionPresentation,
+  createDetectionView,
+} from '../../rehearsal/detection-view.mjs';
+
+test('insufficient or failed input is not presented as an untriggered or normal result', () => {
+  for (const rule of ['unmet', 'off', 'muted']) {
+    for (const detection of ['missing', 'stale', 'collecting', 'error']) {
+      const result = detectionPresentation({ id: 'pace', rule, detection, displayed: false });
+      assert.match(result.state, /数据不足|暂无法判断|检测失败/);
+      assert.ok(result.reason);
+      assert.doesNotMatch(result.state, /正常|未触发/);
+    }
+  }
+  assert.equal(detectionPresentation({ detection: 'off' }).state, '未开启');
+  assert.equal(detectionPresentation({ detection: 'loading' }).state, '加载中');
+});
+
+test('available observations distinguish reminder state without changing the underlying rule', () => {
+  const row = { id: 'pose', detection: 'tracked', displayed: false };
+  for (const [rule, label] of [
+    ['off', '提醒未开启'],
+    ['unmet', '未触发提醒'],
+    ['muted', '提醒已暂停'],
+    ['snoozed', '提醒已延后'],
+  ])
+    assert.equal(detectionPresentation({ ...row, rule }).state, label);
+  assert.equal(
+    detectionPresentation({ ...row, rule: 'displayed', displayed: true }).state,
+    '正在提醒',
+  );
+  assert.equal(
+    detectionPresentation({ ...row, id: 'asr', rule: 'monitoring' }).state,
+    '字幕更新中',
+  );
+});
+
+test('text candidates cannot make unavailable pitch appear untriggered or hide reminder state', () => {
+  const row = {
+    id: 'voice',
+    detection: 'tracked',
+    rule: 'unmet',
+    displayed: false,
+    measurements: { rangeSemitones: null, recentIssues: 2 },
+  };
+  assert.deepEqual(detectionPresentation(row), {
+    state: '部分数据不足',
+    reason: '音高暂不可用；文字候选见字幕。',
+  });
+  assert.equal(
+    detectionPresentation({ ...row, rule: 'displayed', displayed: true }).state,
+    '正在提醒',
+  );
+  for (const [rule, state] of [
+    ['off', '提醒未开启'],
+    ['muted', '提醒已暂停'],
+    ['snoozed', '提醒已延后'],
+  ])
+    assert.equal(detectionPresentation({ ...row, rule }).state, state);
+  for (const measurements of [{ rangeSemitones: 3 }, {}])
+    assert.equal(detectionPresentation({ ...row, measurements }).state, '未触发提醒');
+});
+
+test('cards render only a name, current state and optional reason while retaining diagnostic data', () => {
+  const element = (tagName = 'div') => ({
+    tagName,
+    children: [],
+    dataset: {},
+    textContent: '',
+    append(child) {
+      this.children.push(child);
+    },
+  });
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: element };
+  try {
+    const container = element(),
+      summary = element(),
+      button = element();
+    const render = createDetectionView(container, summary, button);
+    const row = {
+      id: 'pose',
+      label: '身体',
+      detection: 'tracked',
+      rule: 'unmet',
+      displayed: false,
+      reason: 'threshold 0.42; raw_debug_field = 456',
+      measurements: { sourceWidth: 1280, queueDepth: 3, requiredReversals: 2 },
+      inferenceMs: 123,
+      resultAgeMs: 456,
+    };
+    const before = structuredClone(row);
+    render([row], true);
+    const card = container.children[0];
+    assert.equal(card.children.length, 3);
+    assert.deepEqual(
+      card.children.map((child) => child.textContent),
+      ['身体', '未触发提醒', ''],
+    );
+    assert.equal(card.children[2].hidden, true);
+    assert.equal(button.disabled, false);
+    assert.deepEqual(row, before, 'the view preserves all measurements for diagnostic exports');
+    render([{ ...row, detection: 'error', reason: 'raw stack or model failure details' }], true);
+    assert.equal(card.children[1].textContent, '检测失败');
+    assert.equal(card.children[2].hidden, false);
+    assert.doesNotMatch(
+      card.children.map((child) => child.textContent).join(' '),
+      /raw|stack|1280|queue|123|456|threshold/,
+    );
+    render([{ ...row, detection: 'off', rule: 'off' }], false);
+    assert.equal(container.children.length, 1, 'state updates reuse the existing card');
+    assert.equal(card.children[1].textContent, '未开启');
+    assert.equal(card.children[2].textContent, '');
+    assert.equal(card.children[2].hidden, true);
+    assert.equal(button.disabled, true);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
 
 function drawing() {
   const moves = [],

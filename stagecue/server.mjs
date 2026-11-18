@@ -6,6 +6,7 @@ import { appRoot } from './server/paths.mjs';
 import { resolvePublicFile } from './server/static.mjs';
 import { createRepairApi } from './recording/server/api.mjs';
 import { createSpeechApi } from './rehearsal/server/speech.mjs';
+import { createScriptImportApi } from './rehearsal/server/script-import.mjs';
 export const root = appRoot;
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -32,6 +33,7 @@ const headers = {
 export function createServer() {
   const repair = createRepairApi(headers);
   const speech = createSpeechApi(headers);
+  const scriptImport = createScriptImportApi(headers);
   const server = http.createServer(async (req, res) => {
     let name;
     try {
@@ -47,6 +49,7 @@ export function createServer() {
     }
     const url = new URL(req.url, 'http://localhost');
     if (await speech(req, res, url)) return;
+    if (await scriptImport(req, res, url)) return;
     if (await repair(req, res, url)) return;
     if (!['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(405, headers).end();
@@ -111,6 +114,7 @@ export function createServer() {
   });
   server.on('close', repair.close);
   server.on('close', () => speech.close());
+  server.on('close', () => scriptImport.close());
   server.warmupSpeech = speech.warmup;
   return server;
 }

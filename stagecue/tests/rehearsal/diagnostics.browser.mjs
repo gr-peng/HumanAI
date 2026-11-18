@@ -131,6 +131,20 @@ export async function runRehearsalDiagnostics(context, base, output) {
     assert.equal(await page.locator('[data-module="face"]').getAttribute('data-rule'), 'off');
     assert.equal(await page.locator('#idealPose').isHidden(), true);
     assert.equal(await page.locator('#smileCue').isHidden(), true);
+    assert.equal(
+      await page.locator('[data-module="face"] .detection-state').textContent(),
+      '提醒未开启',
+    );
+    assert.equal(await page.locator('#detectionRows .detection-values').count(), 0);
+    assert.doesNotMatch(
+      await page.locator('#detectionRows').textContent(),
+      /模型输入|阈值|排队请求|推理|ms|queueDepth|结果年龄/,
+    );
+    assert.ok(
+      await page
+        .locator('.detection-row')
+        .evaluateAll((rows) => rows.every((row) => row.children.length === 3)),
+    );
 
     await page.locator('#toggleCues').click();
     await page.locator('#snooze').click();
@@ -225,6 +239,18 @@ export async function runRehearsalDiagnostics(context, base, output) {
     });
     await page.locator('[data-module="pose"][data-detection="missing"]').waitFor();
     await page.locator('[data-module="face"][data-detection="missing"]').waitFor();
+    assert.match(
+      await page.locator('[data-module="pose"] .detection-state').textContent(),
+      /数据不足|暂无法判断/,
+    );
+    assert.match(
+      await page.locator('[data-module="face"] .detection-state').textContent(),
+      /数据不足|暂无法判断/,
+    );
+    await page.screenshot({
+      path: path.join(output, 'rehearsal-simplified-missing.png'),
+      fullPage: true,
+    });
     await waitForPaint(page, false);
     await page.evaluate(() => {
       window.__diagnosticStub.poseMissing = false;
@@ -232,6 +258,18 @@ export async function runRehearsalDiagnostics(context, base, output) {
       window.__diagnosticStub.faceError = true;
     });
     await page.locator('[data-module="face"][data-detection="error"]').waitFor();
+    assert.equal(
+      await page.locator('[data-module="face"] .detection-state').textContent(),
+      '检测失败',
+    );
+    assert.doesNotMatch(
+      await page.locator('[data-module="face"]').textContent(),
+      /scripted face failure/,
+    );
+    await page.screenshot({
+      path: path.join(output, 'rehearsal-simplified-error.png'),
+      fullPage: true,
+    });
     await waitForPaint(page, true);
     count = await pixels(page);
     assert.ok(
@@ -282,10 +320,7 @@ export async function runRehearsalDiagnostics(context, base, output) {
       () => document.querySelector('#sessionState').textContent === '这一轮已完成',
     );
     await page.locator('#detectionFailure').waitFor({ state: 'visible' });
-    assert.match(
-      await page.locator('#detectionFailure').textContent(),
-      /scripted pose inference failure/,
-    );
+    assert.match(await page.locator('#detectionFailure').textContent(), /身体检测失败/);
     await waitForPaint(page, false);
     const failed = await reportDownload(page);
     assert.ok(
@@ -306,10 +341,7 @@ export async function runRehearsalDiagnostics(context, base, output) {
       () => document.querySelector('#sessionState').textContent === '准备开始',
     );
     await page.locator('#detectionFailure').waitFor({ state: 'visible' });
-    assert.match(
-      await page.locator('#detectionFailure').textContent(),
-      /scripted pose startup failure/,
-    );
+    assert.match(await page.locator('#detectionFailure').textContent(), /身体检测失败/);
     assert.equal(await page.locator('#exportDiagnostics').isEnabled(), true);
     const startup = await reportDownload(page);
     assert.ok(

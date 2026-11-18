@@ -10,6 +10,8 @@ import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
 import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
 import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
 import { runRehearsalCaptionLayout } from '../stagecue/tests/rehearsal/caption-layout.browser.mjs';
+import { runRehearsalScript } from '../stagecue/tests/rehearsal/script.browser.mjs';
+import { runRehearsalLiveMarks } from '../stagecue/tests/rehearsal/live-marks.browser.mjs';
 import {
   runRehearsalPace,
   runRehearsalBatchedPace,
@@ -118,9 +120,11 @@ try {
         await page.keyboard.press('Escape');
         await page.locator('#loadDemoScript').click();
         assert.match(await page.locator('#referenceScript').inputValue(), /Hello/);
-        assert.equal(await page.locator('#language').inputValue(), 'english');
-        assert.equal(await page.locator('#language').isDisabled(), true);
-        assert.equal(await page.locator('#language option').count(), 1);
+        assert.equal(await page.locator('#language, #captionProvider').count(), 0);
+        assert.match(
+          await page.locator('#sessionSettings').textContent(),
+          /英文.*本机英文流式字幕/,
+        );
         report.checks.push('help, demo script and fixed English rehearsal language');
       }
       await page.close();
@@ -137,7 +141,6 @@ try {
     assert.match(report.diagnostics, /全部自检通过/);
     report.checks.push('real local Whisper, Pose and Face diagnostic models');
     await page.goto(base);
-    await page.locator('#captionProvider').selectOption('local');
     await page.locator('#start').click();
     await page.waitForFunction(
       () =>
@@ -163,7 +166,7 @@ try {
     await page.close();
   }
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
-    report.checks.push(...(await runRehearsalFlow(context, base)));
+    report.checks.push(...(await runRehearsalFlow(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
@@ -178,6 +181,24 @@ try {
     report.checks.push(...(await runRehearsalPace(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalBatchedPace(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
+    const before = report.failedRequests.length;
+    report.checks.push(...(await runRehearsalScript(context, base)));
+    const expected = report.failedRequests
+      .slice(before)
+      .filter(
+        (request) =>
+          request.url === '/api/rehearsal/script/import?format=docx' && request.status === 400,
+      );
+    assert.equal(
+      expected.length,
+      1,
+      'script import regression exercises one malformed DOCX response',
+    );
+    report.failedRequests.splice(report.failedRequests.indexOf(expected[0]), 1);
+  }
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalLiveMarks(context, base)));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.failedRequests, []);
   console.log(

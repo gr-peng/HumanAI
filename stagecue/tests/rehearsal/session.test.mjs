@@ -24,10 +24,11 @@ test('a new round clears analysis without resetting device ownership or cancella
   const session = createRehearsalState();
   const firstPace = session.pace;
   session.generation = 4;
-  session.browserMode = true;
+  session.localMode = true;
   session.deviceStates.audio = 'active';
   session.cues.push({ id: 'fast', time: 12 });
   session.issues.push({ type: 'repeat', time: 3 });
+  session.liveIssues.push({ type: 'repeat', provisional: true, observedAt: 3 });
   session.metricHistory.push({ time: 1, rate: 200 });
   session.voiceWindows.push({ rangeSemitones: 1 });
   session.poseState = { calibrated: true };
@@ -49,7 +50,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.reference.language, 'chinese');
   assert.equal(session.reference.script.map((token) => token.text).join(''), '今天分享一个想法');
   assert.deepEqual(session.settingsHistory, [{ time: 0, ...settings }]);
-  for (const key of ['cues', 'issues', 'metricHistory', 'voiceWindows']) {
+  for (const key of ['cues', 'issues', 'liveIssues', 'metricHistory', 'voiceWindows']) {
     assert.deepEqual(session[key], []);
   }
   assert.equal(session.poseState, null);
@@ -65,7 +66,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.deepEqual(session.diagnostics.history, []);
   assert.deepEqual(session.diagnostics.failures, []);
   assert.equal(session.generation, 4);
-  assert.equal(session.browserMode, true);
+  assert.equal(session.localMode, true);
   assert.equal(session.deviceStates.audio, 'active');
 });
 
@@ -76,6 +77,7 @@ test('session v4 export identifies supported pace intervals while preserving fin
   session.pace.add({ start: 0.5, end: 4.5, text: 'Hello everyone', valid: true });
   session.cues.push({ id: 'fast', time: 3.5, feedback: 'intentional', feedbackAt: 4 });
   session.issues.push({ type: 'repeat', time: 0.5, endTime: 4.5, feedback: null });
+  session.liveIssues.push({ type: 'filler', provisional: true, observedAt: 4 });
   session.metricHistory.push({ time: 1, rate: null, rateCoverage: 1, pose: null });
   const report = JSON.parse(JSON.stringify(sessionReport(session)));
   assert.deepEqual(Object.keys(report), [
@@ -86,6 +88,8 @@ test('session v4 export identifies supported pace intervals while preserving fin
     'settings',
     'segments',
     'captions',
+    'script',
+    'scriptAlignments',
     'cues',
     'issues',
     'metrics',
@@ -100,6 +104,7 @@ test('session v4 export identifies supported pace intervals while preserving fin
   ]);
   assert.deepEqual(report.cues, session.cues);
   assert.deepEqual(report.issues, session.issues);
+  assert.ok(!('liveIssues' in report), 'temporary candidates are not final feedback records');
   assert.deepEqual(report.metrics, session.metricHistory);
   assert.deepEqual(report.captions, []);
   assert.equal(report.pace.measure, 'speech-rate-including-pauses');
@@ -112,9 +117,52 @@ test('session v4 export identifies supported pace intervals while preserving fin
     false,
     'final text without word times cannot supply an accurate average',
   );
-  assert.equal(report.limitations.length, 4);
+  assert.ok(
+    report.limitations.includes(
+      'Missing word times remain null; token starts do not provide word ends',
+    ),
+  );
   assert.ok(!('audio' in report));
   assert.ok(!('video' in report));
+});
+
+test('export keeps latest script revision, original offsets and nullable timing independently of pace', () => {
+  const session = createRehearsalState();
+  const script = 'Opening. Today we share a simple idea with everyone.';
+  resetRehearsalState(session, { language: 'english' }, script);
+  session.reference.update({
+    resultId: 's1',
+    revision: 1,
+    state: 'stable',
+    text: 'Today we share a small idea with everyone',
+    start: 1,
+    end: 4,
+  });
+  session.reference.update({
+    resultId: 's1',
+    revision: 2,
+    state: 'final',
+    text: 'Today we share a simple idea with everyone',
+    start: 1,
+    end: 5,
+  });
+  const report = JSON.parse(JSON.stringify(sessionReport(session)));
+  assert.equal(report.script.text, script);
+  assert.deepEqual(report.script.scope, { start: 0, end: script.length });
+  assert.equal(Object.hasOwn(report.script, 'mode'), false);
+  assert.equal(report.scriptAlignments.length, 1);
+  assert.equal(report.scriptAlignments[0].revision, 2);
+  assert.deepEqual(report.scriptAlignments[0].issues, []);
+  assert.ok(
+    report.scriptAlignments[0].mappings.every(
+      (mapping) => mapping.audio.start === null && mapping.audio.end === null,
+    ),
+  );
+  assert.equal(report.scriptAlignments[0].mappings[0].script.start, 9);
+  assert.equal(report.segments.length, 0, 'script alignment must not fill pace with script words');
+  resetRehearsalState(session, { language: 'english' }, 'Another script.');
+  assert.deepEqual(sessionReport(session).scriptAlignments, []);
+  assert.equal(report.script.text, script, 'previous export remains the previous session script');
 });
 
 test('separate rehearsal sessions never share mutable tracking or feedback state', () => {

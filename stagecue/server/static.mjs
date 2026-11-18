@@ -15,6 +15,8 @@ export const publicFiles = new Set([
   'rehearsal/cues.mjs',
   'rehearsal/cue-position.mjs',
   'rehearsal/coaching.mjs',
+  'rehearsal/script-guide.mjs',
+  'rehearsal/script-input.mjs',
   'rehearsal/transcript.mjs',
   'rehearsal/styles.css',
   'rehearsal/experience.css',

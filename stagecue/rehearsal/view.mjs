@@ -219,9 +219,7 @@ export function createRehearsalView({
     $('stateDot').style.background = running ? '#639148' : '#9aaa9f';
     $('liveDot').style.background = camera.active || audio.active ? '#c5df93' : '#9aaa9f';
     $('stageLabel').textContent = running
-      ? session.browserMode
-        ? '正在练习 · 在线语音 / 本地画面'
-        : '正在练习 · 本机处理'
+      ? '正在练习 · 本机处理'
       : session.phase === 'finished'
         ? '本轮练习已结束'
         : '练习空间';
@@ -374,9 +372,9 @@ export function createRehearsalView({
         : t > 0
           ? '留一些时间，给结尾和停顿'
           : '按自己的节奏开始';
-    $('rateUnit').textContent = s.language === 'chinese' ? '字 / 分钟' : '词 / 分钟';
+    $('rateUnit').textContent = '词 / 分钟';
     $('settingUnit').textContent = s.unit;
-    const scale = s.language === 'chinese' ? 500 : 300;
+    const scale = 300;
     $('targetZone').style.left = `${clamp((s.minRate / scale) * 100, 0, 98)}%`;
     $('targetZone').style.width =
       `${clamp(((s.maxRate - s.minRate) / scale) * 100, 1, 100 - (s.minRate / scale) * 100)}%`;

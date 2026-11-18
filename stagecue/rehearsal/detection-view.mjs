@@ -51,68 +51,54 @@ export function drawDetections(
   lines(facePoints, faceConnections, finite, '#8dddfb', 1, 0.35);
 }
 
-const valueNames = {
-  sourceWidth: '模型输入宽 px',
-  sourceHeight: '模型输入高 px',
-  landmarkCount: '模型输出点数',
-  overlayCondition: '符合画面提示条件',
-  shoulderVisibility: '肩部可见度',
-  keypointVisibility: '头部所需点可见度',
-  shoulderRangeLimit: '晃动幅度阈值／肩宽',
-  requiredReversals: '要求转向次数',
-  requiredSpanSeconds: '要求轨迹秒数',
-  deltaDegrees: '头部偏离°',
-  limitDegrees: '偏斜阈值°',
-  requiredSeconds: '要求持续秒数',
-  requiredNeutralMs: '要求低系数持续 ms',
-  smileLimit: '微笑系数阈值',
-  durationSeconds: '统计窗口秒数',
-  lagSeconds: '转写滞后秒数',
-  acousticEndSeconds: '声学片段结束秒数',
-  recentIssues: '近期文字候选数',
-  reliable: '满足语速数据条件',
-  valid: '关键点可用',
-  calibrated: '已校准',
-  sway: '符合晃动条件',
-  upperOnly: '仅上半身',
-  tilted: '符合歪头条件',
-  remind: '符合微笑提示条件',
-  browserMode: '在线识别',
-  resultTimeSeconds: '最近结果会话秒数',
-  resultStart: '最近结果片段开始秒数',
-  resultEnd: '最近结果片段结束秒数',
-  quality: '肩部可见度',
-  progress: '校准进度',
-  range: '横移幅度／肩宽',
-  reversals: '方向反转次数',
-  span: '轨迹秒数',
-  lean: '躯干偏离°',
-  delta: '头部偏离°',
-  smile: '微笑系数',
-  neutralMs: '低微笑系数持续 ms',
-  rate: '语速',
-  coverage: '转写覆盖比例',
-  lag: '转写滞后秒数',
-  duration: '统计窗口秒数',
-  rangeSemitones: '音高变化半音',
-  voicedFrames: '有声帧数',
-  levelDb: '相对音量 dB',
-  rms: '声音电平',
-  voiceActive: '有人声',
-  queueDepth: '排队请求数',
-  busy: '正在识别',
-  bufferSeconds: '音频缓冲秒数',
-  sampleRate: '采样率 Hz',
-  sampleEnd: '音频末端秒数',
-  start: '片段开始秒数',
-  end: '片段结束秒数',
-  partial: '临时请求',
-  requestMs: '请求耗时 ms',
-  frameTime: '视频位置秒数',
-  aspectRatio: '画面宽高比',
-  minRate: '目标最低',
-  maxRate: '目标最高',
-};
+// Presentation only: keep detailed measurements and rule reasons in diagnostics.
+// Missing evidence takes precedence over a rule that has not fired.
+export function detectionPresentation(row) {
+  const pendingReason = {
+    pose: '等待清晰的身体关键点。',
+    head: '等待清晰的头部关键点。',
+    face: '等待清晰的面部关键点。',
+    pace: '等待足够的稳定转写及可用时间。',
+    voice: '等待足够的清晰人声。',
+    asr: '等待语音转写。',
+  }[row.id];
+  const input = {
+    off: ['未开启', ''],
+    loading: ['加载中', '正在准备检测。'],
+    error: ['检测失败', '请查看设备或字幕服务状态。'],
+    missing: ['暂无法判断', pendingReason],
+    stale: ['暂无法判断', '最新检测结果已过期，等待更新。'],
+    calibrating: ['校准中', '请保持自然姿态，等待基线建立。'],
+    collecting: ['数据不足', pendingReason],
+  }[row.detection];
+  if (input) return { state: input[0], reason: input[1] };
+  if (row.id === 'asr') return { state: '字幕更新中', reason: '临时文字可能修订。' };
+  if (row.displayed)
+    return {
+      state: '正在提醒',
+      reason: row.rule === 'off' ? '此类提醒已关闭，当前提示结束后不再显示。' : '',
+    };
+  if (
+    row.id === 'voice' &&
+    row.detection === 'tracked' &&
+    row.rule === 'unmet' &&
+    row.measurements?.rangeSemitones === null
+  )
+    return { state: '部分数据不足', reason: '音高暂不可用；文字候选见字幕。' };
+  const rule = {
+    off: ['提醒未开启', ''],
+    unavailable: ['暂无法判断', '当前依据不足以判断。'],
+    unmet: ['未触发提醒', ''],
+    waiting: ['等待确认', '正在等待后续依据。'],
+    cooldown: ['等待提醒间隔', ''],
+    muted: ['提醒已暂停', ''],
+    snoozed: ['提醒已延后', ''],
+    priority: ['等待提醒', '当前优先显示其他提醒。'],
+    suppressed: ['暂未显示提醒', '当前画面不满足显示条件。'],
+    monitoring: ['检测中', ''],
+  }[row.rule] || ['暂无法判断', ''];
+  return { state: rule[0], reason: rule[1] };
+}
 
 export function createDetectionView(container, summary, exportButton) {
   const cards = new Map();
@@ -123,10 +109,7 @@ export function createDetectionView(container, summary, exportButton) {
     return el;
   }
   return function render(rows, hasHistory) {
-    summary.textContent = rows
-      .filter((r) => ['pose', 'face', 'asr'].includes(r.id))
-      .map((r) => `${r.label}：${r.detectionLabel}`)
-      .join(' · ');
+    summary.textContent = '状态概览';
     for (const row of rows) {
       let card = cards.get(row.id);
       if (!card) {
@@ -137,28 +120,16 @@ export function createDetectionView(container, summary, exportButton) {
           title: field('strong', '', box),
           state: field('p', 'detection-state', box),
           reason: field('p', '', box),
-          metrics: field('p', 'detection-values', box),
-          timing: field('p', 'small-muted', box),
         };
         cards.set(row.id, card);
       }
       card.box.dataset.detection = row.detection;
       card.box.dataset.rule = row.rule;
       card.title.textContent = row.label;
-      card.state.textContent = `输入：${row.detectionLabel} → 规则：${row.ruleLabel} → 提示：${row.displayed ? '正在显示' : '未显示'}`;
-      card.reason.textContent = row.reason;
-      card.metrics.textContent =
-        Object.entries(row.measurements || {})
-          .filter(
-            ([, v]) => (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean',
-          )
-          .map(
-            ([key, value]) =>
-              `${valueNames[key] || key} ${typeof value === 'number' ? Math.round(value * 100) / 100 : value ? '是' : '否'}`,
-          )
-          .join(' · ') || '尚无可用测量值';
-      const ms = (value) => (Number.isFinite(value) ? `${Math.round(value)} ms` : '未测得');
-      card.timing.textContent = `最近推理 ${ms(row.inferenceMs)} · 结果年龄 ${ms(row.resultAgeMs)}`;
+      const { state, reason } = detectionPresentation(row);
+      card.state.textContent = state;
+      card.reason.textContent = reason;
+      card.reason.hidden = !reason;
     }
     exportButton.disabled = !hasHistory;
   };

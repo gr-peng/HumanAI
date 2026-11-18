@@ -201,9 +201,7 @@ export class LocalSpeech {
       this.buffered += block.length;
       this.received += block.length;
       if (this.buffered + (this.inFlight || 0) > MAX_BUFFER)
-        throw new Error(
-          '本机识别积压超过 3 秒，字幕和语速判断已暂停。请结束后重试或选择备用字幕。',
-        );
+        throw new Error('本机识别积压超过 3 秒，字幕和语速判断已暂停。请结束后重试。');
       this.observe();
       this.progress();
       this.pump();

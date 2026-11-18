@@ -130,27 +130,20 @@
             <button id="start" class="primary"><span aria-hidden="true">▶</span> 开始练习</button
             ><button id="stop" class="stop-button" hidden>■ 结束练习</button>
           </div>
-          <section class="detection-panel panel" aria-label="检测状态与诊断">
+          <section class="detection-panel panel" aria-label="检测状态">
             <label class="detection-toggle" for="showDetections">
               <input id="showDetections" type="checkbox" />
-              <span>查看检测结果<span class="small-muted"> · 完整身体与面部关键点</span></span>
+              <span>显示身体与面部关键点</span>
             </label>
-            <p class="small-muted">
-              绿色为身体，蓝色为面部；仅显示模型观测，不代表表现好坏。暂停提醒后仍可查看。
-            </p>
+            <p class="small-muted">绿色为身体，蓝色为面部；暂停提醒后仍可查看。</p>
             <details id="detectionDetails">
-              <summary>检测诊断 · <span id="detectionSummary">等待开始</span></summary>
+              <summary>查看检测结果 · <span id="detectionSummary">状态概览</span></summary>
               <p id="detectionFailure" class="detection-failure" hidden></p>
-              <p class="small-muted">
-                依次查看输入、规则与显示结果。没有提醒不等于表现正常；下列数值不是识别准确率。
-              </p>
               <div id="detectionRows" class="detection-rows"></div>
               <button id="exportDiagnostics" type="button" class="secondary" disabled>
                 导出诊断记录 ↓
               </button>
-              <p class="small-muted">
-                只导出本轮测量值、时间、规则和提示状态；不含音视频、关键点坐标或字幕。
-              </p>
+              <p class="small-muted">诊断记录不含音视频、关键点坐标或字幕。</p>
             </details>
           </section>
           <div class="metrics">
@@ -207,7 +200,7 @@
           </section>
           <section class="transcript-panel">
             <div class="section-top">
-              <h2>实时字幕 <span class="section-sub">本地转写 · 疑似口误标红</span></h2>
+              <h2>实时字幕 <span class="section-sub">实际转写 · 分级候选</span></h2>
               <span id="asrBadge" class="small-muted">增量字幕 · 临时结果可能修订</span>
             </div>
             <p id="transcriptEmpty" class="empty-copy">
@@ -215,8 +208,16 @@
             </p>
             <div id="transcript" class="transcript" aria-live="off"></div>
             <p id="issueHint" class="issue-hint">
-              红色表示待核对；点击红字查看依据，也可标记为有意表达。半截音节可能被转写忽略。
+              红字为待核对候选，不等于口误；讲稿差异与重复／犹豫统一标红，随识别修订更新。普通下划线仅表示识别稳定前缀，未稳定尾部暂不标记。结束后可选反馈。
             </p>
+            <p id="scriptAlignmentStatus" class="small-muted" aria-live="polite">未使用讲稿</p>
+            <details id="scriptReviewPanel" hidden>
+              <summary>讲稿与实际转写核对</summary>
+              <p class="small-muted">
+                词面差异可能来自改述或识别错误。时间只显示识别器实际提供的信息；本记录不含录音。
+              </p>
+              <div id="scriptReview"></div>
+            </details>
           </section>
         </section>
         <aside class="sidebar">
@@ -228,35 +229,10 @@
             <p class="small-muted">按你的目标提醒，随时可以调整。</p>
             <fieldset id="sessionSettings">
               <legend class="sr-only">设备与练习设置</legend>
-              <div class="field-row">
-                <label for="language">演讲语言</label
-                ><select id="language" disabled aria-label="本版实时排练使用英语">
-                  <option value="english">English · 按单词</option>
-                </select>
-              </div>
-              <div class="field-row">
-                <label for="captionProvider">字幕模式</label
-                ><select id="captionProvider">
-                  <option value="streaming">本机英文流式字幕</option>
-                  <option value="local">浏览器本地字幕 · 备用</option>
-                  <option value="browser">浏览器流式 · 需联网</option>
-                </select>
-              </div>
+              <p id="captionSetting" class="small-muted">英文演讲 · 本机英文流式字幕</p>
               <p id="speechServiceStatus" class="status-detail" role="status">
-                开始前检查本机英文字幕服务；识别失败时可结束本轮并选择备用。
+                正在检查本机英文字幕服务…
               </p>
-              <div id="onlineSpeechNotice" hidden>
-                <p class="status-detail">
-                  浏览器收到临时文字即显示，网络或服务不可用时可能失败。Chrome
-                  等浏览器可能把麦克风音频发送至浏览器厂商的语音服务；模型、留存和可用性由该服务决定。不会发送摄像头画面。
-                </p>
-                <label class="inline-check"
-                  ><input
-                    id="onlineSpeechConsent"
-                    type="checkbox"
-                  />本轮允许浏览器语音服务处理麦克风音频</label
-                >
-              </div>
               <div class="field-row">
                 <label for="duration">计划时长</label
                 ><select id="duration">
@@ -274,9 +250,15 @@
                 >可选讲稿<textarea
                   id="referenceScript"
                   maxlength="15000"
-                  placeholder="粘贴本轮讲稿，辅助发现疑似错词。留空可脱稿练习。"
-                ></textarea></label
-              ><button id="loadDemoScript" type="button" class="text-button">
+                  placeholder="粘贴英文讲稿，或导入后在此检查、修改。留空可脱稿练习。"
+                ></textarea>
+              </label>
+              <label class="script-file" for="scriptFile"
+                >导入 TXT / DOCX（可选）
+                <input id="scriptFile" type="file" accept=".txt,.docx" />
+              </label>
+              <p id="scriptImportStatus" class="small-muted" role="status"></p>
+              <button id="loadDemoScript" type="button" class="text-button">
                 填入一分钟英文讲稿
               </button>
             </fieldset>
@@ -314,7 +296,8 @@
             </div>
             <div class="goal">
               <label class="switch-label"
-                ><span><strong>语调与流畅度</strong><small>提醒重音变化，标注疑似口误</small></span
+                ><span
+                  ><strong>语调与流畅度</strong><small>提醒重音变化，标注待核对片段</small></span
                 ><input id="goalVoice" type="checkbox" role="switch" checked
               /></label>
             </div>
@@ -406,7 +389,7 @@
       <p>
         语速以词/分钟估计，8秒统计和30秒趋势使用已确认的音频区间并包含停顿，不是纯发声速度。局部偏快提醒使用近期2–4秒的稳定词，依据显示在左侧，可能先于8秒平均发生变化。撇号词、整体缩写及数字各算一个；连字符分词，重复和
         um/uh
-        照计。数字按识别写法计数，不推测读法。备用字幕缺少可靠词时间时暂停语速判断。转写错误仍会影响语速。姿态反馈是几何规则，不是健康、自信或情绪评价。
+        照计。数字按识别写法计数，不推测读法。缺少可靠词时间时暂停语速判断。转写错误仍会影响语速。姿态反馈是几何规则，不是健康、自信或情绪评价。
       </p>
       <button id="gotIt" class="primary">开始我的练习</button>
     </dialog>
@@ -414,9 +397,13 @@
       <p class="eyebrow">YOUR WORDS, YOUR CALL</p>
       <h2>核对这处表达</h2>
       <p id="issueDetail"></p>
+      <p id="issueFeedbackState" class="small-muted"></p>
       <div class="instruction-actions">
         <button id="markIntentional" class="primary">这是有意表达</button
-        ><button id="closeIssue" class="secondary">仅查看，关闭</button>
+        ><button id="markAsrError" class="secondary">识别错误</button>
+        <button id="markSlip" class="secondary">确认口误</button>
+        <button id="resetIssue" class="secondary">恢复待核对</button>
+        <button id="closeIssue" class="secondary">仅查看，关闭</button>
       </div>
     </dialog>
     <script type="module" src="/rehearsal/app.mjs"></script>
