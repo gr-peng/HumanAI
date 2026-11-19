@@ -83,6 +83,23 @@ test('repair API requires same-origin token, handles real media and byte ranges,
     });
     assert.equal(invalidRange.status, 416);
     assert.equal((await fetch(base + `/api/repair/files/${id}/source.bin`)).status, 404);
+    const takeUrl = base + `/api/repair/jobs/${id}/cloud/import?start=0&end=11`;
+    assert.equal((await fetch(takeUrl, { method: 'POST', body: original })).status, 403);
+    const take = await fetch(takeUrl, { method: 'POST', headers, body: original });
+    assert.equal(take.status, 202);
+    let combined = await take.json();
+    const takeDeadline = Date.now() + 90000;
+    while (combined.state === 'assembling' && Date.now() < takeDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      combined = await (await fetch(base + `/api/repair/jobs/${id}/cloud/status`)).json();
+    }
+    assert.equal(combined.state, 'complete', combined.message);
+    for (const file of [combined.files.video, combined.files.audio]) {
+      assert.equal((await fetch(base + file, { method: 'HEAD' })).status, 200);
+    }
+    const combinedReport = await (await fetch(base + combined.files.report)).json();
+    assert.equal(combinedReport.replacementSource, 'user-imported audio/video');
+    assert.ok(combinedReport.durationDifferenceMs <= 40);
     assert.equal(
       (
         await fetch(base + `/api/repair/jobs/${id}/render`, {

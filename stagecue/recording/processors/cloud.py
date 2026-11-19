@@ -114,36 +114,30 @@ def blend_audio(original, replacement, start, end):
     return result
 
 
-def assemble(folder, edit):
+def assemble(folder, edit, *, base="original.mp4", imported=False):
     start, end = edit["start"], edit["end"]
     analysis = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
     total = analysis["duration"]
+    base_report = None
+    if base == "result.mp4":
+        base_report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
+        total = base_report["videoDuration"]
     length = end - start
     actual = duration("cloud-generated.mp4", folder, "video")
     if abs(actual - length) > 0.16:
         raise ValueError(
             "口型视频与配音的时长差超过 160 毫秒，请核对服务结果；未拼回原片。"
         )
-    run(
-        [
-            FFMPEG,
-            "-y",
-            "-v",
-            "error",
-            "-i",
-            "original.mp4",
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            str(RATE),
-            "-c:a",
-            "pcm_s16le",
-            "cloud-original.wav",
-        ],
-        folder,
-    )
-    original, _ = read_wav(folder / "cloud-original.wav")
+    audio_base = "result.wav" if base_report else "cloud-original.wav"
+    if not base_report:
+        run(
+            [FFMPEG, "-y", "-v", "error", "-i", base, "-vn", "-ac", "1",
+             "-ar", str(RATE), "-c:a", "pcm_s16le", audio_base],
+            folder,
+        )
+    original, _ = read_wav(folder / audio_base)
+    samples = round(total * RATE)
+    original = np.pad(original[:samples], (0, max(0, samples - len(original))))
     replacement, _ = read_wav(folder / "cloud-preview.wav")
     write_wav(
         folder / "cloud-result.wav", blend_audio(original, replacement, start, end)
@@ -171,7 +165,7 @@ def assemble(folder, edit):
             "-v",
             "error",
             "-i",
-            "original.mp4",
+            base,
             "-i",
             "cloud-generated.mp4",
             "-i",
@@ -212,14 +206,14 @@ def assemble(folder, edit):
     report = {
         "schema": "stagecue-cloud-repair-v1",
         "edit": edit,
-        "models": {"tts": "eleven_multilingual_v2", "lipSync": "lipsync-2"},
+        "models": None if imported else {"tts": "eleven_multilingual_v2", "lipSync": "lipsync-2"},
         "fit": json.loads((folder / "cloud-fit.json").read_text(encoding="utf-8")),
-        "generatedWords": True,
-        "lipSyncApplied": True,
+        "generatedWords": None if imported else True,
+        "lipSyncApplied": None if imported else True,
         "generatedGestures": False,
         "voiceIdentityVerified": False,
         "humanReviewRequired": True,
-        "originalDuration": total,
+        "originalDuration": analysis["duration"],
         "outputDuration": total,
         "durationDifferenceMs": round(difference, 2),
         "audioBoundaryFadeMs": 12,
@@ -227,22 +221,71 @@ def assemble(folder, edit):
         "videoBoundaryQuantizationMs": 20,
         "budgetReservationRmb": request["estimate"],
         "providerJobId": request.get("providerJobId"),
-        "localRepairsIncluded": False,
-        "timeMap": [{"start": 0, "end": total, "outputStart": 0, "outputEnd": total}],
+        "localRepairsIncluded": base_report is not None,
+        "timeMap": base_report["timeMap"] if base_report else [
+            {"start": 0, "end": total, "outputStart": 0, "outputEnd": total}
+        ],
         "notes": [
             "仅替换所选一句，未合并另一版本的本地节奏和姿态修复。",
             "时长对齐不保证视觉口型准确或音色一致，请人工试听。",
         ],
     }
+    if imported:
+        report["replacementSource"] = "user-imported audio/video"
+        report["originalSelection"] = request["edit"]
+        report["notes"][0] = "已导入含音轨的修复视频，局部替换画面及声音。"
     (folder / "cloud-report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
 
+def import_take(folder, edit):
+    request = json.loads((folder / "cloud-edit.json").read_text(encoding="utf-8"))
+    base = "result.mp4" if request.get("useLocalRepair") else "original.mp4"
+    start, end = edit["start"], edit["end"]
+    if base == "result.mp4":
+        report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
+        spans = [p for p in report["timeMap"] if p["start"] < end and p["end"] > start]
+        if (not spans or spans[0]["start"] > start + 1e-6
+                or spans[-1]["end"] < end - 1e-6
+                or any(abs(a["end"] - b["start"]) > 1e-6 for a, b in zip(spans, spans[1:]))):
+            raise ValueError("选区包含已剪除的内容。请选择完整保留的范围，或以原片为底片。")
+
+        def map_time(value, span):
+            return span["outputStart"] + (value - span["start"]) * (
+                (span["outputEnd"] - span["outputStart"]) / (span["end"] - span["start"])
+            )
+
+        start, end = map_time(start, spans[0]), map_time(end, spans[-1])
+    start, end = round(start * FPS) / FPS, round(end * FPS) / FPS
+    target = end - start
+    video = duration("replacement.bin", folder, "video")
+    audio = duration("replacement.bin", folder, "audio")
+    streams = probe("replacement.bin", folder)["streams"]
+    origins = [float(next(s for s in streams if s["codec_type"] == kind).get("start_time") or 0)
+               for kind in ("video", "audio")]
+    if abs(audio - video) > 0.08 or abs(origins[0] - origins[1]) > 0.08:
+        raise ValueError("导入片段的音画起点或时长差超过 80 毫秒，请先校准片段。")
+    tempo = video / target
+    if not 0.8 <= tempo <= 1.25:
+        raise ValueError(f"导入片段长 {video:.2f} 秒，目标长 {target:.2f} 秒，请调整选区。")
+    run([FFMPEG, "-y", "-v", "error", "-i", "replacement.bin", "-map", "0:v:0", "-an", "-vf",
+         f"setpts=(PTS-STARTPTS)/{tempo:.9f},fps={FPS},tpad=stop_mode=clone:stop_duration=0.08",
+         "-frames:v", str(round(target * FPS)), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "cloud-generated.mp4"], folder)
+    run([FFMPEG, "-y", "-v", "error", "-i", "replacement.bin", "-map", "0:a:0", "-vn", "-af",
+         f"rubberband=tempo={tempo:.9f}:pitch=1:formant=preserved,apad,atrim=end_sample={round(target*RATE)}",
+         "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", "cloud-preview.wav"], folder)
+    (folder / "cloud-fit.json").write_text(json.dumps({
+        "sourceDuration": video, "targetDuration": target, "tempo": tempo
+    }), encoding="utf-8")
+    assemble(folder, {**edit, "start": start, "end": end}, base=base, imported=True)
+
+
 def main():
     folder = pathlib.Path(sys.argv[2]).resolve()
     edit = json.loads((folder / "cloud-edit.json").read_text(encoding="utf-8"))["edit"]
-    {"preview": preview, "assemble": assemble}[sys.argv[1]](folder, edit)
+    {"preview": preview, "assemble": assemble, "import": import_take}[sys.argv[1]](folder, edit)
 
 
 if __name__ == "__main__":

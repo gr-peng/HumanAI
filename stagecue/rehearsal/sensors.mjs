@@ -64,9 +64,9 @@ export class PoseInput {
       this.observe('loading', { message: '等待摄像头权限' });
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          frameRate: { ideal: 15, max: 24 },
+          width: { ideal: 960 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 24, max: 30 },
           facingMode: 'user',
         },
         audio: false,
@@ -88,6 +88,7 @@ export class PoseInput {
       this.active = true;
       this.last = -Infinity;
       this.lastVideo = -1;
+      this.poseInterval = 80;
       this.onReady();
       this.onStatus('active', '摄像头已连接');
       this.loop();
@@ -103,7 +104,7 @@ export class PoseInput {
     if (!this.active) return;
     const timestamp = performance.now();
     if (
-      timestamp - this.last >= 120 &&
+      timestamp - this.last >= (this.poseInterval ?? 80) &&
       this.video.readyState >= 2 &&
       this.video.currentTime !== this.lastVideo
     ) {
@@ -113,9 +114,11 @@ export class PoseInput {
         this.inputFrame = captureVideoFrame(this.video, this.inputFrame);
         const result = this.model.detectForVideo(this.inputFrame, timestamp);
         const points = result.landmarks[0] || null;
+        const inferenceMs = performance.now() - timestamp;
+        this.poseInterval = Math.max(80, Math.min(200, inferenceMs * 2));
         this.observe(points ? 'active' : 'missing', {
           at: timestamp,
-          inferenceMs: performance.now() - timestamp,
+          inferenceMs,
           points,
           poseConnections: this.poseConnections || [],
           measurements: {
@@ -126,7 +129,8 @@ export class PoseInput {
             landmarkCount: points?.length || 0,
           },
         });
-        this.onFrame(points, this.now(), this.video.videoWidth / this.video.videoHeight);
+        const world = result.worldLandmarks?.[0];
+        this.onFrame(points, this.now(), this.video.videoWidth / this.video.videoHeight, world);
       } catch (error) {
         this.stop();
         this.onStatus('error', `姿态检测中断：${error.message}`);

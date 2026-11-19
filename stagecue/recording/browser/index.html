@@ -342,6 +342,26 @@
           </div>
         </details>
         <p id="cloudEstimate" class="status-detail"></p>
+        <details>
+          <summary>导入已经对好口型的短片，在本机拼回</summary>
+          <p class="small-muted">
+            沿用上方原片秒数。请选择 2–15 秒的选区，并选取含声音的修复视频。
+          </p>
+          <p class="small-muted">
+            可在
+            <a href="https://sync.so/" target="_blank" rel="noreferrer">Sync Studio</a>
+            生成短句并下载 MP4，再在这里合成。
+          </p>
+          <label>修复视频 <input id="importTakeFile" type="file" accept="video/*" /></label>
+          <label
+            >底片
+            <select id="importTakeBase">
+              <option value="original">原片</option>
+              <option value="repaired">本地修复版（保留选区外降噪和节奏）</option>
+            </select>
+          </label>
+          <button id="importTake" class="secondary" disabled>拼回并导出完整视频</button>
+        </details>
         <label class="inline-check"
           ><input
             id="cloudOwnVoice"
@@ -376,6 +396,9 @@
         <div id="cloudOutput" hidden>
           <video id="cloudVideo" controls playsinline preload="metadata"></video>
           <div class="output-links">
+            <a id="cloudAudioDownload" class="text-button" download="stagecue-complete.wav"
+              >下载完整音频</a
+            >
             <a id="cloudDownload" class="primary" download="stagecue-sentence-repaired.mp4"
               >下载换词与口型版本</a
             ><a id="cloudReportDownload" class="text-button" download="stagecue-cloud-report.json"

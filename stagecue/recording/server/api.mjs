@@ -151,6 +151,8 @@ export function createRepairApi(headers) {
         if (req.method === 'POST' && ['cancel', 'delete'].includes(match[2])) {
           if (['synthesizing', 'lipsyncing'].includes(job.cloud?.state))
             throw new Error('云端请求已提交，请等待完成再清除；关闭页面不会取消外部计费。');
+          if (job.cloud?.state === 'assembling' || (manager.active === job.id && !job.child))
+            throw new Error('本机正在接收或处理片段，请等待完成再清除。');
           if (job.child) {
             fs.writeFileSync(path.join(job.dir, 'cancel'), 'user');
             job.message = '正在停止本机处理…';
@@ -164,7 +166,7 @@ export function createRepairApi(headers) {
         }
       }
       const media = url.pathname.match(
-        /^\/api\/repair\/files\/([-a-f0-9]{36})\/(original\.mp4|analysis\.wav|result\.mp4|result\.wav|report\.json|cloud-preview\.wav|cloud-result\.mp4|cloud-report\.json)$/,
+        /^\/api\/repair\/files\/([-a-f0-9]{36})\/(original\.mp4|analysis\.wav|result\.mp4|result\.wav|report\.json|cloud-preview\.wav|cloud-result\.(?:mp4|wav)|cloud-report\.json)$/,
       );
       if (media && ['GET', 'HEAD'].includes(req.method)) {
         const job = jobs.get(media[1]);

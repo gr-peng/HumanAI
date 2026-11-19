@@ -1,5 +1,6 @@
 import { $, format, createRehearsalView } from './view.mjs';
 import { poseFeatures, paceExplanation } from './tracking.mjs';
+import { stanceFeatures, stanceCues } from './stance.mjs';
 import { clamp } from '../shared/math.mjs';
 import { PoseInput, AudioInput, deviceError } from './sensors.mjs';
 import { speechIssues } from '../shared/text.mjs';
@@ -238,8 +239,9 @@ const camera = new PoseInput($('cameraVideo'), {
   onReady: markReady,
   onStatus: (s, t) => status('camera', s, t),
   onObservation: observeInput,
-  onFrame: (points, t, aspect) => {
+  onFrame: (points, t, aspect, world) => {
     session.poseState = session.pose.update(poseFeatures(points, aspect), t);
+    session.stanceState = session.stance.update(stanceFeatures(points, aspect, world), t);
     session.poseAt = t;
     session.headState = session.head.update(points, t, aspect);
     session.lastPoints = points;
@@ -648,6 +650,25 @@ function render() {
   else if ((!camera.active || !needsFace) && (face.model || face.loading)) face.stop();
   view.renderFaceStatus(s);
   const validPose = camera.active && t - session.poseAt < 1 ? session.poseState : null;
+  const stance = camera.active && t - session.poseAt < 0.5 ? session.stanceState : null;
+  const stanceHint = stanceCues[stance?.cue];
+  $('stanceStatus').textContent = !camera.active
+    ? '站姿检测等待摄像头'
+    : !s.posture
+      ? '本轮站姿提醒已关闭'
+      : !stance || stance.status === 'missing'
+        ? '站姿暂不可判断 · 正面拍到肩、髋、膝和双脚'
+        : stance.status === 'confirming'
+          ? '正在确认站姿'
+          : '全身关键点已跟踪';
+  if (stanceHint && s.posture)
+    extraCandidates.push({
+      id: `stance-${stance.cue}`,
+      type: 'posture',
+      priority: 3,
+      confirmed: true,
+      ...stanceHint,
+    });
   const validFace =
     camera.active &&
     session.faceState.status === 'active' &&
@@ -689,6 +710,7 @@ function render() {
         pose: validPose?.calibrated
           ? { range: validPose.range, sway: validPose.sway, upperOnly: validPose.upperOnly }
           : null,
+        stance: stance?.features ? { ...stance.features, cue: stance.cue } : null,
       });
       session.lastMetricAt = t;
     }
@@ -697,6 +719,8 @@ function render() {
     session.policy.decisions = [];
   }
   session.currentCue = session.policy.active[0] || null;
+  const displayedStance = session.policy.active.find((cue) => cue.id.startsWith('stance-'));
+  if (displayedStance) $('stanceStatus').textContent = displayedStance.title;
   const paceCue = session.policy.active.find((cue) => cue.type === 'pace');
   const paceWaiting = session.policy.decisions.find(
     (decision) => decision.type === 'pace' && decision.status === 'waiting',
@@ -784,6 +808,8 @@ $('start').addEventListener('click', () =>
 $('stop').addEventListener('click', () => stop());
 $('recalibrate').addEventListener('click', () => {
   session.pose.reset();
+  session.stance.reset();
+  session.stanceState = null;
   session.head.reset();
   session.headState = null;
   session.poseState = null;

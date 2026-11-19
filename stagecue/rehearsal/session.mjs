@@ -2,6 +2,7 @@ import { PaceTracker, PoseTracker } from './tracking.mjs';
 import { CuePolicy } from './cues.mjs';
 import { HeadCoach, ScriptGuide } from './coaching.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
+import { StanceTracker } from './stance.mjs';
 
 // State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
 export function createRehearsalState() {
@@ -13,6 +14,8 @@ export function createRehearsalState() {
     startedAt: null,
     pace: new PaceTracker(),
     pose: new PoseTracker(),
+    stance: new StanceTracker(),
+    stanceState: null,
     policy: new CuePolicy(),
     poseState: null,
     poseAt: 0,
@@ -51,6 +54,8 @@ export function resetRehearsalState(session, settings, script) {
   session.startedAt = null;
   session.pace = new PaceTracker(settings.language);
   session.pose = new PoseTracker();
+  session.stance.reset();
+  session.stanceState = null;
   session.policy = new CuePolicy();
   session.poseState = null;
   session.poseAt = 0;

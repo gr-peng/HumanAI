@@ -109,6 +109,7 @@ export function createCloudRepair({
           files: {
             preview: `/api/repair/files/${job.id}/cloud-preview.wav`,
             video: `/api/repair/files/${job.id}/cloud-result.mp4`,
+            audio: `/api/repair/files/${job.id}/cloud-result.wav`,
             report: `/api/repair/files/${job.id}/cloud-report.json`,
           },
         }
@@ -139,7 +140,11 @@ export function createCloudRepair({
   function launch(job, action, task) {
     setActive(job.id);
     job.cloud.state = action;
-    job.cloud.message = action === 'synthesizing' ? '生成短句配音…' : '生成短句口型并拼回原片…';
+    job.cloud.message = {
+      synthesizing: '生成短句配音…',
+      lipsyncing: '生成短句口型并拼回原片…',
+      assembling: '对齐导入片段的声音与画面，拼回所选版本…',
+    }[action];
     job.cloudDone = (async () => {
       try {
         await task();
@@ -201,7 +206,7 @@ export function createCloudRepair({
       return true;
     }
     const match = url.pathname.match(
-      /^\/api\/repair\/jobs\/([-a-f0-9]{36})\/cloud\/(status|preview|lipsync)$/,
+      /^\/api\/repair\/jobs\/([-a-f0-9]{36})\/cloud\/(status|preview|lipsync|import)$/,
     );
     if (!match) return false;
     const job = jobs.get(match[1]);
@@ -212,6 +217,45 @@ export function createCloudRepair({
       return true;
     }
     if (req.method !== 'POST') return false;
+    if (match[2] === 'import') {
+      if (getActive()) throw new Error('已有任务正在进行，请等待完成');
+      const start = Number(url.searchParams.get('start') ?? NaN);
+      const end = Number(url.searchParams.get('end'));
+      const useLocalRepair = url.searchParams.get('base') === 'repaired';
+      if (
+        !Number.isFinite(start + end) ||
+        start < 0 ||
+        end > job.analysis.duration ||
+        end - start < 2 ||
+        end - start > 15
+      )
+        throw new Error('请选择原片内 2–15 秒的替换范围');
+      if (useLocalRepair && (job.state !== 'complete' || !job.report))
+        throw new Error('请先生成本地修复版，或以原片为底片');
+      const limit = 80 * 1024 * 1024;
+      if (Number(req.headers['content-length']) > limit) throw new Error('替换片段最大 80 MB');
+      setActive(job.id);
+      try {
+        const bytes = await bounded({ ok: true, body: req }, limit);
+        if (bytes.length < 100) throw new Error('请选择一个有效的含声音视频');
+        fs.writeFileSync(path.join(job.dir, 'replacement.bin'), bytes);
+        const edit = { start, end, text: '', previousText: '', nextText: '' };
+        const estimate = { tts: 0, sync: 0 };
+        job.cloud = { edit, estimate, useLocalRepair, source: 'import', actionId: randomUUID() };
+        fs.writeFileSync(path.join(job.dir, 'cloud-edit.json'), JSON.stringify(job.cloud, null, 2));
+        fs.rmSync(path.join(job.dir, 'cancel'), { force: true });
+        launch(job, 'assembling', async () => {
+          await processLocal(job, 'import');
+          job.cloud.state = 'complete';
+          job.cloud.message = '已在本机替换选区并导出完整音视频。请试听前后衔接。';
+        });
+      } catch (error) {
+        setActive(null);
+        throw error;
+      }
+      json(res, 202, state(job));
+      return true;
+    }
     const data = await readJson(req);
     if (getActive()) throw new Error('已有任务正在进行，请等待完成');
     const keys = { ...credentials };

@@ -12,6 +12,7 @@ export const publicFiles = new Set([
   'rehearsal/detection-view.mjs',
   'rehearsal/diagnostics.mjs',
   'rehearsal/tracking.mjs',
+  'rehearsal/stance.mjs',
   'rehearsal/cues.mjs',
   'rehearsal/cue-position.mjs',
   'rehearsal/coaching.mjs',

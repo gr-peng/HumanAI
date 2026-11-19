@@ -4,6 +4,7 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
     current = null,
     selectedJob = null,
     dirty = false;
+  const processing = (state) => ['synthesizing', 'lipsyncing', 'assembling'].includes(state);
   const message = (text) => {
     $('cloudStatus').textContent = text;
   };
@@ -39,8 +40,10 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
       current?.state !== 'preview' ||
       !configuration?.syncConfigured ||
       !configuration?.rates;
-    for (const el of $('cloudPanel').querySelectorAll('input,textarea,button'))
-      if (!['cloudPreviewButton', 'cloudLipButton'].includes(el.id)) el.disabled = busy;
+    $('importTake').disabled = busy || !job?.analysis || !$('importTakeFile').files.length;
+    for (const el of $('cloudPanel').querySelectorAll('input,textarea,select,button'))
+      if (!['cloudPreviewButton', 'cloudLipButton', 'importTake'].includes(el.id))
+        el.disabled = busy;
   }
   async function refresh() {
     configuration = await api('/api/repair/cloud/config');
@@ -57,14 +60,20 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
   function render(state) {
     current = state;
     message(state.message || '选择一句台词，准备配音预览。');
-    if (['preview', 'lipsyncing', 'complete'].includes(state.state)) {
+    if (state.source !== 'import' && ['preview', 'lipsyncing', 'complete'].includes(state.state)) {
       $('cloudAudio').hidden = false;
       $('cloudAudio').src = `${state.files.preview}?v=${state.actionId}`;
+    } else {
+      $('cloudAudio').pause();
+      $('cloudAudio').hidden = true;
     }
     if (state.state === 'complete') {
       $('cloudOutput').hidden = false;
-      $('cloudVideo').src = state.files.video;
+      $('cloudVideo').src = `${state.files.video}?v=${state.actionId}`;
       $('cloudDownload').href = state.files.video;
+      $('cloudDownload').textContent =
+        state.source === 'import' ? '下载完整修复视频' : '下载换词与口型版本';
+      $('cloudAudioDownload').href = state.files.audio;
       $('cloudReportDownload').href = state.files.report;
     }
     availability();
@@ -166,7 +175,7 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
           : { actionId: current.actionId, audioApproved: true, uploadAuthorized: true };
       let state = await api(`/api/repair/jobs/${job.id}/cloud/${stage}`, 'POST', data);
       dirty = false;
-      while (['synthesizing', 'lipsyncing'].includes(state.state)) {
+      while (processing(state.state)) {
         message(state.message);
         await new Promise((resolve) => setTimeout(resolve, 1000));
         state = await api(`/api/repair/jobs/${job.id}/cloud/status`);
@@ -180,6 +189,31 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
   }
   $('cloudPreviewButton').onclick = guard(() => run('preview'));
   $('cloudLipButton').onclick = guard(() => run('lipsync'));
+  $('importTakeFile').onchange = availability;
+  $('importTake').onclick = guard(async () => {
+    const job = getJob();
+    const file = $('importTakeFile').files[0];
+    if (isBusy() || !job?.analysis || !file) return;
+    if (file.size > 80 * 1024 * 1024) throw new Error('替换片段最大 80 MB');
+    const { start, end } = edit();
+    const query = new URLSearchParams({ start, end, base: $('importTakeBase').value });
+    $('cloudStatus').textContent = '正在把修复片段交给本机…';
+    lock(true);
+    try {
+      let state = await api(`/api/repair/jobs/${job.id}/cloud/import?${query}`, 'POST', file);
+      $('cloudAudio').hidden = true;
+      $('cloudOutput').hidden = true;
+      while (processing(state.state)) {
+        message(state.message);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        state = await api(`/api/repair/jobs/${job.id}/cloud/status`);
+      }
+      render(state);
+      if (state.state === 'complete') $('cloudOutput').scrollIntoView({ block: 'nearest' });
+    } finally {
+      lock(false);
+    }
+  });
   $('cloudAudio').addEventListener('play', () => {
     $('original').pause();
     $('result').pause();
@@ -205,10 +239,10 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
         $('cloudPrevious').value = e.previousText;
         $('cloudNext').value = e.nextText;
       }
-      if (['synthesizing', 'lipsyncing'].includes(state.state)) {
+      if (processing(state.state)) {
         lock(true);
         try {
-          while (['synthesizing', 'lipsyncing'].includes(state.state)) {
+          while (processing(state.state)) {
             message(state.message);
             await new Promise((r) => setTimeout(r, 1000));
             state = await api(`/api/repair/jobs/${job.id}/cloud/status`);
@@ -232,6 +266,7 @@ export function setupCloud({ api, getJob, isBusy, lock }) {
         $('cloudAudio').hidden = true;
         $('cloudOutput').hidden = true;
         $('cloudAudioApproved').checked = false;
+        $('importTakeFile').value = '';
         $('cloudVideoConsent').checked = false;
         message('可手动选取 2–12 秒完整短句，或在分析结果中选择一句。');
       }

@@ -1,5 +1,6 @@
 import json
 import pathlib
+import shutil
 import sys
 import unittest
 import numpy as np
@@ -114,6 +115,8 @@ class CloudAssemblyTests(unittest.TestCase):
         )
         original, _ = cloud.read_wav(folder / "cloud-original.wav")
         output, _ = cloud.read_wav(folder / "cloud-result.wav")
+        self.assertEqual(len(output), 6 * cloud.RATE)
+        original = original[: len(output)]
         np.testing.assert_array_equal(
             original[: round(edit["start"] * cloud.RATE)],
             output[: round(edit["start"] * cloud.RATE)],
@@ -127,6 +130,103 @@ class CloudAssemblyTests(unittest.TestCase):
             "Synthetic AV test duration difference (ms):",
             report["durationDifferenceMs"],
         )
+
+        # The first second was cut out in the local repair, so the replacement
+        # must land at 0.04–3.04 on its timeline rather than the original times.
+        cloud.run(
+            [
+                cloud.FFMPEG,
+                "-y",
+                "-v",
+                "error",
+                "-ss",
+                "1",
+                "-i",
+                "original.mp4",
+                "-t",
+                "5",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "result.mp4",
+            ],
+            folder,
+        )
+        cloud.run(
+            [
+                cloud.FFMPEG,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                "result.mp4",
+                "-vn",
+                "-ar",
+                str(cloud.RATE),
+                "-ac",
+                "1",
+                "result.wav",
+            ],
+            folder,
+        )
+        (folder / "report.json").write_text(
+            json.dumps(
+                {
+                    "videoDuration": 5,
+                    "timeMap": [
+                        {"start": 1, "end": 6, "outputStart": 0, "outputEnd": 5}
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        shutil.copyfile(folder / "cloud-result.mp4", folder / "prior-combined.mp4")
+        cloud.run(
+            [
+                cloud.FFMPEG,
+                "-y",
+                "-v",
+                "error",
+                "-ss",
+                "1.04",
+                "-i",
+                "prior-combined.mp4",
+                "-t",
+                "3",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "-f",
+                "mp4",
+                "replacement.bin",
+            ],
+            folder,
+        )
+        (folder / "cloud-edit.json").write_text(
+            json.dumps(
+                {
+                    "edit": edit,
+                    "estimate": {"tts": 0, "sync": 0},
+                    "useLocalRepair": True,
+                }
+            ),
+            encoding="utf-8",
+        )
+        cloud.import_take(folder, edit)
+        combined = json.loads(
+            (folder / "cloud-report.json").read_text(encoding="utf-8")
+        )
+        self.assertTrue(combined["localRepairsIncluded"])
+        self.assertEqual(
+            (combined["edit"]["start"], combined["edit"]["end"]), (0.04, 3.04)
+        )
+        self.assertEqual(combined["outputDuration"], 5)
+        preserved, _ = cloud.read_wav(folder / "result.wav")
+        output, _ = cloud.read_wav(folder / "cloud-result.wav")
+        np.testing.assert_array_equal(output[:1920], preserved[:1920])
+        np.testing.assert_array_equal(output[145920:], preserved[145920 : len(output)])
 
 
 if __name__ == "__main__":

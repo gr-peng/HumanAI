@@ -69,7 +69,7 @@ test('pose observations expose measured landmarks without requiring a posture cu
   assert.equal(observations.at(-1).measurements.aspectRatio, 4 / 3);
   assert.ok(Number.isFinite(observations.at(-1).at));
   assert.ok(observations.at(-1).inferenceMs >= 0);
-  assert.deepEqual(frames[0], [points, 3, 4 / 3]);
+  assert.deepEqual(frames[0], [points, 3, 4 / 3, undefined]);
   input.video.currentTime++;
   input.last = -Infinity;
   input.model.detectForVideo = () => ({ landmarks: [] });
