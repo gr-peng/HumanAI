@@ -55,6 +55,8 @@ class CloudAssemblyTests(unittest.TestCase):
                 "lavfi",
                 "-i",
                 "sine=frequency=400:duration=6",
+                "-vf",
+                "setsar=4/3",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -109,6 +111,15 @@ class CloudAssemblyTests(unittest.TestCase):
         )
         cloud.assemble(folder, edit)
         report = json.loads((folder / "cloud-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(cloud.video_geometry("cloud-result.mp4", folder), (320, 240, "4/3"))
+        frame = cloud.run(
+            [cloud.FFMPEG, "-v", "error", "-ss", "2", "-i", "cloud-result.mp4",
+             "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
+            folder, True,
+        )
+        pixels = np.frombuffer(frame, dtype=np.uint8).reshape((240, 320, 3))
+        self.assertLess(int(pixels[120, 15].max()), 5)
+        self.assertGreater(int(pixels[120, 160, 1]), 100)
         self.assertLessEqual(report["durationDifferenceMs"], 40)
         self.assertAlmostEqual(
             cloud.duration("cloud-result.mp4", folder), 6, delta=0.05

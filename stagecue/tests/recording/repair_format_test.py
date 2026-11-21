@@ -12,7 +12,7 @@ from recording.processors import repair
 
 
 class FormatTests(unittest.TestCase):
-    def fixture(self, name, offset=0, live=False):
+    def fixture(self, name, offset=0, live=False, sar="1/1"):
         folder = ROOT / "tests/output/formats" / name
         folder.mkdir(parents=True, exist_ok=True)
         args = [
@@ -34,6 +34,8 @@ class FormatTests(unittest.TestCase):
             "0:v",
             "-map",
             "1:a",
+            "-vf",
+            f"setsar={sar}",
         ]
         args += (
             ["-c:v", "libvpx", "-c:a", "libopus", "-live", "1", "-f", "webm"]
@@ -66,6 +68,18 @@ class FormatTests(unittest.TestCase):
         audible = np.flatnonzero(rms > 500)
         self.assertGreater(len(audible), 0)
         self.assertAlmostEqual(audible[0] * 0.01, 0.4, delta=0.05)
+
+    def test_local_preview_and_export_keep_anamorphic_display_ratio(self):
+        folder = self.fixture("anamorphic", sar="4/3")
+        repair.prepare(folder)
+        analysis = json.loads((folder / "analysis.json").read_text("utf8"))
+        (folder / "request.json").write_text('{"options": {}}', encoding="utf8")
+        repair.render(folder)
+        for name in ("source.bin", "original.mp4", "result.mp4"):
+            with self.subTest(name=name):
+                video = repair.probe(name, folder)["streams"][0]
+                self.assertEqual(video["display_aspect_ratio"], "16:9")
+        self.assertEqual((analysis["width"], analysis["height"]), (214, 120))
 
 
 if __name__ == "__main__":

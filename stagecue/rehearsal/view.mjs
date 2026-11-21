@@ -446,15 +446,22 @@ export function createRehearsalView({
       $('voiceCueEvidence').textContent = voice.evidence;
     }
     $('cueCard').classList.toggle('has-cue', !!fresh);
+    const cue = session.currentCue;
     const title = session.muted
-      ? '安静练习，提醒已暂停。'
+      ? '提醒已暂停'
       : snoozed
-        ? `给你 ${Math.ceil(session.policy.snoozedUntil - t)} 秒专注表达。`
+        ? `${Math.ceil(session.policy.snoozedUntil - t)} 秒后恢复提醒`
         : fresh
-          ? session.currentCue.title
+          ? cue.type === 'pace'
+            ? cue.id === 'fast'
+              ? 'Slow down ↓'
+              : 'Speed up ↑'
+            : cue.title
           : session.phase === 'finished'
-            ? '练习结束，回看你的提醒足迹。'
-            : '先专注于你想说的话。';
+            ? '练习结束'
+            : live
+              ? '暂无提醒'
+              : '等待开始';
     if ($('cueTitle').textContent !== title) $('cueTitle').textContent = title;
     $('cueCategory').textContent = fresh
       ? {
@@ -465,7 +472,7 @@ export function createRehearsalView({
           head: '头部姿态',
           smile: '亲和表达',
         }[session.currentCue.type]
-      : '你的轻声教练';
+      : '实时提醒';
     $('cueEvidence').textContent = fresh
       ? session.currentCue.evidence
       : session.muted

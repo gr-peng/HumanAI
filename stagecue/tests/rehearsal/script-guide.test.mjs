@@ -319,6 +319,35 @@ test('stable correction, prefix rollback and empty retraction revoke candidate m
   assert.equal(guide.cursor, 0);
 });
 
+test('a stable wrong word is marked as soon as the next word locates it', () => {
+  const guide = new ScriptGuide('Today I want to share a simple idea.');
+  const stableText = 'Today I want to share a small';
+  const update = (text, revision) =>
+    guide.update(event(text, { state: 'stable', stableText, revision }));
+  assert.deepEqual(update(stableText, 1).issues, []);
+  const { issues } = update(`${stableText} idea`, 2);
+  assert.deepEqual(
+    issues.map(({ quote, expected }) => [quote, expected]),
+    [['small', 'simple']],
+  );
+  assert.equal(issues[0].provisional, true);
+  assert.deepEqual(update(`${stableText} difference`, 3).issues, []);
+});
+
+test('a stray leading word does not re-mark the last word of a finalized phrase', () => {
+  const guide = new ScriptGuide('Today we share an idea. Good tools help our friends.');
+  guide.update(event('Today we share an idea.'));
+  assert.deepEqual(
+    guide.update(event('Of good tools help our friends.', { resultId: 'r2' })).issues,
+    [],
+  );
+  assert.equal(
+    guide.update(event('Bad tools help our friends.', { resultId: 'r2', revision: 2 })).issues[0]
+      .expected,
+    'Good',
+  );
+});
+
 test('pending prefix endings and missing or malformed stable evidence cannot create differences', () => {
   const source = 'Today we invite twenty five friends and colleagues.';
   const guide = new ScriptGuide(source);

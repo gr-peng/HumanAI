@@ -247,7 +247,7 @@ export async function runRehearsalLiveMarks(context, base) {
       0,
       'stable-prefix rollback retracts marks even if the full text is unchanged',
     );
-    await emit(7, 'stable', different, different);
+    await emit(7, 'stable', different, 'TODAY WE SHARE A DIFFICULT');
     assert.deepEqual(
       await page.locator('#transcript .provisional .script-difference').allTextContents(),
       ['DIFFICULT'],

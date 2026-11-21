@@ -27,6 +27,7 @@ from .media import (
     check_cancel,
     run,
     probe,
+    video_geometry,
     read_wav,
     write_wav,
 )
@@ -288,7 +289,13 @@ def prepare(folder):
     elif offset < 0:
         af += f"atrim=start={-offset:.6f},asetpts=PTS-STARTPTS,"
     af += f"aresample={RATE},apad,atrim=duration={duration:.6f}"
-    vf = f"setpts=PTS-STARTPTS,scale='min(960,iw)':-2,fps={FPS},tpad=stop_mode=clone:stop_duration=0.08,trim=duration={duration:.6f}"
+    # DAR includes pixel shape after FFmpeg applies any camera rotation.
+    # The scale filter retains the exact DAR in its output SAR if even rounding is needed.
+    vf = (
+        "setpts=PTS-STARTPTS,"
+        "scale=w='max(2,round(min(960,ih*dar)/2)*2)':h='max(2,round(ow/dar/2)*2)',"
+        f"fps={FPS},tpad=stop_mode=clone:stop_duration=0.08,trim=duration={duration:.6f}"
+    )
     emit(15, "统一音画时间基准，保留原始音画偏移…")
     run(
         [
@@ -901,10 +908,8 @@ def warp_body(frame, profile, t):
 
 
 def render_video(folder, analysis, plan, profile):
+    w, h, sar = video_geometry("original.mp4", folder)
     capture = cv2.VideoCapture(str(folder / "original.mp4"))
-    w, h = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(
-        capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
-    )
     duration = plan[-1]["outputEnd"]
     count = round(duration * FPS)
     if not capture.isOpened():
@@ -927,6 +932,8 @@ def render_video(folder, analysis, plan, profile):
             "-i",
             "pipe:0",
             "-an",
+            "-vf",
+            f"setsar=ratio={sar}:max=65535",
             "-c:v",
             "libx264",
             "-preset",

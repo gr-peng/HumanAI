@@ -6,11 +6,14 @@ import { assets } from '../../shared/runtime/assets.mjs';
 import { timedIssues, parseInstructions } from '../editing.mjs';
 import { buildRepairRequest, generationRequest } from '../contracts.mjs';
 
+const badExampleName = 'Bad Speech Example · Bassaleg ICT';
+
 /** Owns recording, batch analysis, task state, and cancellation epochs. */
 export function startRecordingWorkspace() {
   const $ = (id) => document.getElementById(id);
   let config,
     job = null,
+    sourceName = '',
     recordStream = null,
     recorder = null,
     recordTimer = null,
@@ -129,6 +132,7 @@ export function startRecordingWorkspace() {
     abortController = new AbortController();
     lock(true);
     resetAnalysis();
+    sourceName = name;
     notice('');
     try {
       progress(0, '将片段交给本机处理程序…');
@@ -399,6 +403,17 @@ export function startRecordingWorkspace() {
       if (mine !== epoch) return;
       analysed = true;
       showSegments();
+      if (sourceName === badExampleName) {
+        const { duration, spans } = job.analysis;
+        const opening = spans[0],
+          closing = spans.at(-1);
+        // Leave a short lead-in and tail. Only suggest cuts to edge pauses
+        // supported by speech recognition as well as the local voice detector.
+        if (opening?.pauseReliable && opening.end > 3)
+          addCut(0, opening.end - 1.2, '演示建议 · 缩短开场空白', 'demo-opening');
+        if (closing?.pauseReliable && duration - closing.start > 3)
+          addCut(closing.start + 1.2, duration, '演示建议 · 缩短结束空白', 'demo-closing');
+      }
       showIssues();
       $('progressWrap').hidden = true;
       const usable = poseFrames.filter((frame) =>
@@ -592,6 +607,7 @@ export function startRecordingWorkspace() {
     if (busy) return;
     if (job) await api(`/api/repair/jobs/${job.id}/delete`, 'POST');
     job = null;
+    sourceName = '';
     forgetJob();
     resetAnalysis();
     $('original').pause();
@@ -627,13 +643,24 @@ export function startRecordingWorkspace() {
     if (recorder?.state === 'recording') recorder.stop();
   };
   $('sampleClip').onclick = guarded(async () => {
-    if (job) await clear();
-    const response = await fetch('/fixtures/mit-ana-bell.mp4');
+    let response = await fetch('/fixtures/bad-speech-example.mp4');
+    const useBadExample = response.ok;
+    let name = badExampleName;
+    if (response.status === 404) {
+      response = await fetch('/fixtures/mit-ana-bell.mp4');
+      name = 'MIT OCW · Ana Bell 演讲片段（CC BY-NC-SA 4.0）';
+    }
     if (!response.ok) throw new Error('演示样本未安装，请选择自己的短视频。');
+    if (job) await clear();
     $('repairLanguage').value = 'english';
     $('repairTarget').value = 140;
     $('repairUnit').textContent = '词 / 分钟';
-    await upload(await response.blob(), 'MIT OCW · Ana Bell 演讲片段（CC BY-NC-SA 4.0）');
+    if (useBadExample) {
+      for (const id of ['fixPace', 'fixPauses', 'fixLevel', 'fixNoise', 'fixMotion'])
+        $(id).checked = true;
+      $('fixTone').checked = false;
+    }
+    await upload(await response.blob(), name);
   });
   $('analyze').onclick = guarded(analyze);
   $('renderRepair').onclick = guarded(render);
@@ -724,7 +751,8 @@ export function startRecordingWorkspace() {
           await poll(job.id, mine, 'resume');
         }
         if (job.analysis) {
-          showSource(saved.name || '上次的本机片段');
+          sourceName = saved.name || '上次的本机片段';
+          showSource(sourceName);
           cloudUI.sync();
           await cloudUI.restore();
         }

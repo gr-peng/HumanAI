@@ -4,6 +4,7 @@ stagecue/.local-media/
 stagecue/local-speech-config.json
 stagecue/tests/output/
 stagecue/fixtures/jfk.wav
+stagecue/fixtures/bad-speech-example.mp4
 .venv/
 __pycache__/
 *.pyc

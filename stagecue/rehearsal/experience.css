@@ -19,8 +19,14 @@
   min-height: 0;
 }
 
-.audio-coach h2 {
-  font-size: 14px;
+.audio-coach .cue-card h2 {
+  font-size: 19px;
+}
+
+.voice-summary > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .coach-channel {
@@ -306,9 +312,9 @@
 }
 
 .live-caption .speech-mark {
-  background: #65312c;
-  color: #ffb4ad;
-  border-color: #f6a19a;
+  background: #ffebe7;
+  color: #9d2522;
+  border-color: #a63732;
 }
 
 .live-caption .speech-mark.confirmed {

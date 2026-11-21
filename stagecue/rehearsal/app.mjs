@@ -958,7 +958,9 @@ fetch('/api/status')
 
 $('loadDemoScript').onclick = () => {
   scriptInput.setText(demoScript);
-  announce('讲稿已填入。可把 simple 读成 small，或说 I I want，观察稳定文字中的实时待核对候选。');
+  announce(
+    '演示讲稿已填入。试着把 “a simple idea” 读成 “a small idea”，或把 “a short presentation” 读成 “a long presentation”。说完短语即可看红字。',
+  );
 };
 async function checkSpeechService() {
   if (!['idle', 'finished'].includes(session.phase)) return;

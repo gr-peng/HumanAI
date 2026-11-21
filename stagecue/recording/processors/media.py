@@ -73,6 +73,14 @@ def probe(file, folder):
     )
 
 
+def video_geometry(file, folder):
+    stream = next(s for s in probe(file, folder)["streams"] if s["codec_type"] == "video")
+    ratio = stream.get("sample_aspect_ratio", "1:1").split(":")
+    if len(ratio) != 2 or not all(value.isdecimal() and int(value) > 0 for value in ratio):
+        ratio = ["1", "1"]
+    return stream["width"], stream["height"], "/".join(ratio)
+
+
 def read_wav(file):
     with wave.open(str(file), "rb") as stream:
         if stream.getsampwidth() != 2:

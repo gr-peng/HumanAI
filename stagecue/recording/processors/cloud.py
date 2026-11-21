@@ -9,7 +9,7 @@ if not __package__:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
     __package__ = "recording.processors"
 
-from .media import FFMPEG, RATE, FPS, probe, run, read_wav, write_wav
+from .media import FFMPEG, RATE, FPS, probe, run, read_wav, video_geometry, write_wav
 
 
 def duration(file, folder, kind=None):
@@ -145,13 +145,24 @@ def assemble(folder, edit, *, base="original.mp4", imported=False):
     # Match exact source frame indices. Do not stretch the whole generated clip, which
     # would move its mouth motion relative to the approved audio. Pad at most 4 frames.
     first, last = round(start * FPS), round(end * FPS)
+    width, height, sar = video_geometry(base, folder)
+    # Fit the patch using display dimensions, then pad to the base frame.
+    # The concat filter requires both the same pixel dimensions and the same SAR.
+    pixel_ratio = f"(dar/({sar}))"
+    fit = (
+        f"scale=w='max(2,min({width},round({height}*{pixel_ratio}/2)*2))'"
+        f":h='max(2,min({height},round({width}/{pixel_ratio}/2)*2))',"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
+        f"setsar=ratio={sar}:max=65535"
+    )
     filters = []
     pieces = []
     if first:
         filters.append(f"[0:v]trim=end_frame={first},setpts=PTS-STARTPTS[before]")
         pieces.append("[before]")
     filters.append(
-        f'[1:v]scale={analysis["width"]}:{analysis["height"]},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={last-first},setpts=PTS-STARTPTS[patch]'
+        f"[1:v]{fit},fps={FPS},tpad=stop_mode=clone:stop_duration=0.2,"
+        f"trim=end_frame={last-first},setpts=PTS-STARTPTS[patch]"
     )
     pieces.append("[patch]")
     if last < round(total * FPS):

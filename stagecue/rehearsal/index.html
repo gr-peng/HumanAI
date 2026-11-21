@@ -32,7 +32,7 @@
         <div>
           <p class="eyebrow">01 / LIVE REHEARSAL</p>
           <h1>上台之前，<span>先找到表达的节奏。</span></h1>
-          <p class="intro">画面内查看语速与姿态提示，左侧核对依据，字幕核对疑似口误。</p>
+          <p class="intro">边说边看字幕，按实时提示调整语速和站姿。</p>
         </div>
         <div class="session-state">
           <span id="stateDot" class="dot"></span><span id="sessionState">准备开始</span>
@@ -41,9 +41,21 @@
       <div id="notice" class="notice" role="status" hidden></div>
       <div class="workspace practice-workspace">
         <aside id="audioCoach" class="audio-coach" aria-label="声音建议">
-          <section class="panel voice-summary">
-            <p class="eyebrow">LISTEN TO YOUR DELIVERY</p>
-            <h2>声音建议</h2>
+          <section id="cueCard" class="cue-card" aria-label="实时提醒">
+            <div class="cue-top">
+              <span id="cueCategory">实时提醒</span>
+              <button id="toggleCues" class="cue-toggle" aria-pressed="false">暂停提醒</button>
+            </div>
+            <h2 id="cueTitle" aria-live="polite">等待开始</h2>
+            <button id="snooze" class="snooze" disabled>稍后提醒 · 30 秒</button>
+          </section>
+          <details class="panel voice-summary">
+            <summary>检测详情</summary>
+            <p id="cueEvidence" class="small-muted"></p>
+            <div id="voiceCue" class="additional-cue" hidden>
+              <strong id="voiceCueTitle"></strong>
+              <p id="voiceCueEvidence"></p>
+            </div>
             <div class="coach-channel">
               <span>PACE · 语速</span><strong id="paceAdvice">等待语音</strong>
               <p id="paceEvidence">对照你设置的语速范围。</p>
@@ -56,21 +68,7 @@
               <span>FLOW · 流畅度</span><strong id="flowAdvice">等待字幕</strong>
               <p id="flowEvidence">重复、犹豫和自我纠正会标为待核对。</p>
             </div>
-          </section>
-          <section id="cueCard" class="cue-card" aria-label="实时提醒">
-            <div class="cue-top">
-              <span class="cue-symbol" aria-hidden="true">✦</span
-              ><span id="cueCategory">你的轻声教练</span
-              ><button id="toggleCues" class="cue-toggle" aria-pressed="false">暂停提醒</button>
-            </div>
-            <h2 id="cueTitle" aria-live="polite">先专注于你想说的话。</h2>
-            <p id="cueEvidence">有可靠、持续的信号时，才会出现一条简短建议。</p>
-            <div id="voiceCue" class="additional-cue" hidden>
-              <strong id="voiceCueTitle"></strong>
-              <p id="voiceCueEvidence"></p>
-            </div>
-            <button id="snooze" class="snooze" disabled>稍后提醒 · 30 秒</button>
-          </section>
+          </details>
         </aside>
         <section class="practice" aria-label="演讲练习">
           <div class="stage">
@@ -201,15 +199,13 @@
           </section>
           <section class="transcript-panel">
             <div class="section-top">
-              <h2>实时字幕 <span class="section-sub">实际转写 · 分级候选</span></h2>
-              <span id="asrBadge" class="small-muted">增量字幕 · 临时结果可能修订</span>
+              <h2>实时字幕</h2>
+              <span id="asrBadge" class="small-muted">等待语音</span>
             </div>
-            <p id="transcriptEmpty" class="empty-copy">
-              开始说话后，识别到的文字会出现在这里。转写可能有误，语速是基于转写的估计。
-            </p>
+            <p id="transcriptEmpty" class="empty-copy">开启麦克风，说话时字幕会逐步出现。</p>
             <div id="transcript" class="transcript" aria-live="off"></div>
             <p id="issueHint" class="issue-hint">
-              红字为待核对候选，不等于口误；讲稿差异与重复／犹豫统一标红，随识别修订更新。普通下划线仅表示识别稳定前缀，未稳定尾部暂不标记。结束后可选反馈。
+              点击红字核对疑似口误。填入讲稿后可对照查看疑似错词。
             </p>
             <p id="scriptAlignmentStatus" class="small-muted" aria-live="polite">未使用讲稿</p>
             <details id="scriptReviewPanel" hidden>

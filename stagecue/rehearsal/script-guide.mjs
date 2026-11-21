@@ -289,6 +289,28 @@ function stablePrefixLength(event) {
   return prefix.length;
 }
 
+function earlySubstitution(text, evidenceEnd, language, script, cursor, hasCursor) {
+  // Only the already stable word can be marked. A following matching word
+  // can confirm its location before the recognizer finalizes the utterance.
+  const spoken = scriptTokens(text, language);
+  const target = spoken.findLastIndex((word) => word.end <= evidenceEnd);
+  if (target < 2 || !spoken[target + 1] || spoken[target + 1].start < evidenceEnd) return null;
+  const nearby = spoken.slice(0, target + 2);
+  const alignment = localAlignment(nearby, script, cursor, hasCursor);
+  if (alignment.status !== 'aligned' || alignment.matches < 3 || alignment.matchRatio < 0.75)
+    return null;
+  const [left, before, difference, after] = alignment.path.slice(-4);
+  if (
+    left?.operation !== 'match' ||
+    before?.operation !== 'match' ||
+    difference?.operation !== 'substitution' ||
+    difference.said !== target ||
+    after?.operation !== 'match'
+  )
+    return null;
+  return { actual: nearby[target], expected: script[difference.ref] };
+}
+
 export class ScriptGuide {
   constructor(script = '', language = 'english') {
     this.text = script;
@@ -385,10 +407,51 @@ export class ScriptGuide {
       });
     }
     const issues = [];
+    const addIssue = ({ kind, start, end, scriptStart, scriptEnd }) => {
+      const quote = event.text.slice(start, end);
+      const expected = scriptStart === null ? '' : this.text.slice(scriptStart, scriptEnd);
+      const detail =
+        kind === 'difference'
+          ? `此处文字对应不确定：讲稿为「${expected}」，实际转写为「${quote}」`
+          : kind === 'omission'
+            ? `此处讲稿含「${expected}」，转写中未出现`
+            : kind === 'insertion'
+              ? `转写中多出「${quote}」`
+              : `与讲稿不同：讲稿为「${expected}」`;
+      issues.push({
+        type: 'script',
+        kind,
+        severity: 'note',
+        start,
+        end,
+        quote,
+        expected,
+        scriptStart,
+        scriptEnd,
+        message: `${detail}。可能是改述或识别误差；不代表口误或发音错误`,
+        resultId: event.resultId,
+        revision: event.revision,
+        provisional,
+        evidenceState,
+      });
+    };
+    const resumeAt = hasCursor ? this.script[cursor]?.start : undefined;
     if (alignment.status === 'aligned') {
       for (let i = 0; i < mappings.length; i++) {
         const first = mappings[i];
         if (first.operation === 'match' || first.operation === 'unlocated') continue;
+        // Alignment may pair a stray leading ASR word with the last word of
+        // the previous phrase. That script word was already covered.
+        const next = mappings[i + 1];
+        if (
+          i === 0 &&
+          resumeAt !== undefined &&
+          first.operation === 'substitution' &&
+          first.script.end <= resumeAt &&
+          next?.operation === 'match' &&
+          next.script.start === resumeAt
+        )
+          continue;
         // Pending phrase endings (including an unfinished number or a word not
         // spoken yet) are not omissions. Require stable context on both sides.
         if (
@@ -414,31 +477,32 @@ export class ScriptGuide {
           mappings.slice(i + 1).find((item) => item.transcript)?.transcript.start ??
           event.text.length;
         const end = actual.at(-1)?.transcript.end ?? start;
-        const quote = event.text.slice(start, end),
-          reference = scriptStart === null ? '' : this.text.slice(scriptStart, scriptEnd);
-        const detail =
-          first.operation === 'difference'
-            ? `此处文字对应不确定：讲稿为「${reference}」，实际转写为「${quote}」`
-            : first.operation === 'omission'
-              ? `此处讲稿含「${reference}」，转写中未出现`
-              : first.operation === 'insertion'
-                ? `转写中多出「${quote}」`
-                : `与讲稿不同：讲稿为「${reference}」`;
-        issues.push({
-          type: 'script',
-          kind: first.operation,
-          severity: 'note',
-          start,
-          end,
-          quote,
-          expected: reference,
-          scriptStart,
-          scriptEnd,
-          message: `${detail}。可能是改述或识别误差；不代表口误或发音错误`,
-          resultId: event.resultId,
-          revision: event.revision,
-          provisional,
-          evidenceState,
+        addIssue({ kind: first.operation, start, end, scriptStart, scriptEnd });
+      }
+    }
+    if (
+      provisional &&
+      evidenceEnd &&
+      evidenceEnd < event.text.length &&
+      this.script.length &&
+      alignment.path.at(-1)?.operation !== 'match'
+    ) {
+      const candidate = earlySubstitution(
+        event.text,
+        evidenceEnd,
+        this.language,
+        this.script,
+        cursor,
+        hasCursor,
+      );
+      if (candidate) {
+        const { actual, expected } = candidate;
+        addIssue({
+          kind: 'substitution',
+          start: actual.start,
+          end: actual.end,
+          scriptStart: expected.start,
+          scriptEnd: expected.end,
         });
       }
     }
