@@ -1,7 +1,8 @@
 import { createFaceModel } from '../shared/runtime/models.mjs';
 import { captureVideoFrame } from './video-frame.mjs';
+import { expressionCoefficients, expressionGeometry } from './expression.mjs';
 
-// Optional on-device expression cues; coefficients describe visible mouth movement,
+// Optional on-device expression observations; coefficients describe visible movement,
 // not happiness, personality or confidence. No images are saved.
 export class FaceInput {
   constructor(video, onState, { onObservation = () => {} } = {}) {
@@ -20,10 +21,12 @@ export class FaceInput {
       ...observation,
       measurements: {
         smile: observation.smile ?? null,
-        neutralMs:
-          this.neutralSince === null || this.neutralSince === undefined
-            ? 0
-            : observation.at - this.neutralSince,
+        ...observation.blendshapes,
+        geometryValid: observation.geometry?.valid ?? false,
+        orientationLimited: observation.geometry?.orientationLimited ?? false,
+        faceYaw: observation.geometry?.yaw ?? null,
+        facePitch: observation.geometry?.pitch ?? null,
+        faceRoll: observation.geometry?.roll ?? null,
         frameTime: this.video.currentTime,
         sourceWidth: this.video.videoWidth,
         sourceHeight: this.video.videoHeight,
@@ -71,7 +74,6 @@ export class FaceInput {
       ];
       this.last = -Infinity;
       this.lastVideo = -1;
-      this.neutralSince = null;
       this.loop();
     } catch (error) {
       if (mine === this.generation) this.publish({ status: 'error', message: error.message });
@@ -87,28 +89,28 @@ export class FaceInput {
       this.video.readyState >= 2 &&
       this.video.currentTime !== this.lastVideo
     ) {
-      // A gap without observations is not evidence of a continuous expression.
-      if (t - this.last >= 1000) this.neutralSince = null;
       this.last = t;
       this.lastVideo = this.video.currentTime;
       try {
         this.inputFrame = captureVideoFrame(this.video, this.inputFrame);
         const result = this.model.detectForVideo(this.inputFrame, t),
-          categories = result.faceBlendshapes[0]?.categories,
+          categories = result.faceBlendshapes?.[0]?.categories,
           inferenceMs = performance.now() - t,
           points = result.faceLandmarks?.[0] || null;
         if (!categories?.length || !points?.length) {
-          this.neutralSince = null;
           this.publish({ status: 'missing', at: t, inferenceMs, points });
         } else {
-          const score = (name) => categories.find((c) => c.categoryName === name)?.score ?? 0;
-          const smile = (score('mouthSmileLeft') + score('mouthSmileRight')) / 2;
-          if (smile < 0.18) this.neutralSince ??= t;
-          else this.neutralSince = null;
+          const blendshapes = expressionCoefficients(categories);
+          const smile = [blendshapes.mouthSmileLeft, blendshapes.mouthSmileRight].every(
+            Number.isFinite,
+          )
+            ? (blendshapes.mouthSmileLeft + blendshapes.mouthSmileRight) / 2
+            : null;
           this.publish({
             status: 'active',
             smile,
-            remind: this.neutralSince !== null && t - this.neutralSince >= 2000,
+            blendshapes,
+            geometry: expressionGeometry(points, this.video.videoWidth / this.video.videoHeight),
             at: t,
             points,
             inferenceMs,
@@ -130,7 +132,6 @@ export class FaceInput {
     this.model = null;
     this.loading = false;
     this.inputFrame = undefined;
-    this.neutralSince = null;
     this.publish({ status: 'off' });
   }
 }

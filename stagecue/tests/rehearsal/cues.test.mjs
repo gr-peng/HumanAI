@@ -50,7 +50,10 @@ const metric = (rate) => ({
 const fast = metric(200);
 const slow = metric(90);
 const normal = metric(140);
-const face = { status: 'active', remind: true, smile: 0.1 };
+const face = {
+  status: 'active',
+  expression: { status: 'low-variation', remind: true, lowVariationMs: 9000 },
+};
 const head = {
   id: 'head',
   type: 'head',
@@ -184,7 +187,10 @@ test('face advice is independent of body tracking and is removed on recovery or 
   const policy = new CuePolicy();
   assert.deepEqual(ids(update(policy, 0, { pace: null, pose: null, face })), ['smile']);
   assert.deepEqual(ids(policy.active), ['smile']);
-  update(policy, 1, { pace: null, face: { ...face, remind: false, smile: 0.5 } });
+  update(policy, 1, {
+    pace: null,
+    face: { ...face, expression: { status: 'varied', remind: false } },
+  });
   assert.deepEqual(policy.active, []);
   update(policy, 2, { pace: null, face });
   assert.deepEqual(ids(policy.active), ['smile']);

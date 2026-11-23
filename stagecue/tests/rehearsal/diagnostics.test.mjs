@@ -68,7 +68,8 @@ function input() {
     deviceStates: { camera: 'active', audio: 'active' },
     poseState: { valid: true, calibrated: true, sway: false, range: 0.1 },
     headState: { ready: true, tilted: false, delta: 0 },
-    faceState: { status: 'active', smile: 0.4, remind: false },
+    faceState: { status: 'active', smile: 0.4 },
+    expressionState: { status: 'varied', remind: false },
     policy: new CuePolicy(),
     muted: false,
     currentCue: null,
@@ -193,9 +194,10 @@ test('a disabled goal has no current cue even when an old historical cue exists'
   assert.equal(row.rule, 'off');
 });
 
-test('smile diagnostics use face evidence and remain displayable without body or head tracking', () => {
+test('expression diagnostics use temporal face evidence independently of body tracking', () => {
   const args = input();
-  args.session.faceState.remind = true;
+  args.session.expressionState = { status: 'low-variation', remind: true, lowVariationMs: 9000 };
+  args.session.faceState.expression = args.session.expressionState;
   args.session.headState = null;
   args.session.poseState = null;
   observe(args.session.diagnostics, { kind: 'pose', status: 'missing', at: 10000 }, 10);
@@ -206,7 +208,8 @@ test('smile diagnostics use face evidence and remain displayable without body or
   assert.equal(row.detection, 'tracked');
   assert.equal(row.rule, 'displayed');
   assert.equal(row.displayed, true);
-  assert.equal(row.measurements.requiredNeutralMs, 2000);
+  assert.equal(row.measurements.lowVariationMs, 9000);
+  assert.equal(row.measurements.smileLimit, undefined);
   assert.equal(row.candidates[0].id, 'smile');
   assert.equal(row.candidates[0].status, 'displayed');
   args.session.policy.update({ settings, face: args.session.faceState, now: 11, enabled: false });
@@ -220,6 +223,20 @@ test('smile diagnostics use face evidence and remain displayable without body or
   assert.equal(missing.detection, 'missing');
   assert.equal(missing.rule, 'unavailable');
   assert.equal(missing.displayed, false);
+});
+
+test('tracked face with insufficient or collecting expression evidence is not a normal result', () => {
+  const args = input();
+  for (const status of ['collecting', 'unavailable']) {
+    args.session.expressionState = { status, remind: false, reason: '等待可靠面部与表情变化证据' };
+    const row = diagnosticSnapshot(args).find((item) => item.id === 'face');
+    assert.equal(row.detection, 'tracked');
+    assert.equal(row.rule, 'unavailable');
+    assert.equal(row.expressionStatus, status);
+    assert.equal(row.displayed, false);
+  }
+  args.settings = { ...settings, smile: false };
+  assert.equal(diagnosticSnapshot(args).find((item) => item.id === 'face').rule, 'off');
 });
 
 test('lean-only advice has a policy decision and follows the same pause rules', () => {

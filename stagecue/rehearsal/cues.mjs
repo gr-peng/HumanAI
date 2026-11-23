@@ -129,13 +129,14 @@ export class CuePolicy {
           evidence: `躯干相对基线偏离约 ${Math.round(pose.lean)}°。有意倾身可忽略。`,
         });
     }
-    if (settings.smile && face?.status === 'active' && face.remind)
+    if (settings.smile && face?.status === 'active' && face.expression?.remind)
       candidates.push({
         id: 'smile',
         type: 'smile',
         priority: 1,
-        title: '🙂 试着微笑',
-        evidence: '嘴角微笑系数连续约 2 秒较低；仅按你开启的亲和表达目标提醒，不判断情绪。',
+        title: '试着让表情更生动一点 💡',
+        ruleVersion: 'expression-variation-visual-v3',
+        evidence: `近期约 ${Math.round(face.expression.lowVariationMs / 1000)} 秒有效观察中，可比较的表情变化较少；仅描述当前片段，不判断情绪或整场表现。`,
       });
     if (
       settings.timer &&

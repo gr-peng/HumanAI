@@ -23,6 +23,7 @@ test('the rehearsal clock starts with the first device and freezes during final 
 test('a new round clears analysis without resetting device ownership or cancellation generation', () => {
   const session = createRehearsalState();
   const firstPace = session.pace;
+  const firstExpression = session.expression;
   session.generation = 4;
   session.localMode = true;
   session.deviceStates.audio = 'active';
@@ -38,6 +39,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.lastPoints = [{ x: 0.4, y: 0.3 }];
   session.faceState = { status: 'active', points: [{ x: 0.4, y: 0.3 }] };
   session.voiceActive = true;
+  session.expressionState = { status: 'low-variation', remind: true };
   session.asrFailed = true;
   session.captionResults.set('old', { state: 'partial', text: 'old round' });
   session.diagnostics.inputs.pose = { points: session.lastPoints };
@@ -60,6 +62,8 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.lastPoints, null);
   assert.deepEqual(session.faceState, { status: 'off' });
   assert.equal(session.voiceActive, false);
+  assert.deepEqual(session.expressionState, { status: 'off' });
+  assert.notEqual(session.expression, firstExpression);
   assert.equal(session.asrFailed, false);
   assert.equal(session.captionResults.size, 0);
   assert.deepEqual(session.diagnostics.inputs, {});
