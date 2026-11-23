@@ -12,10 +12,12 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 
 - 英文流式字幕、语速与音高变化反馈，以及疑似重复、犹豫和重说标记。实时首版面向英文演讲，包括非母语英语；录后语言能力独立。
 - 可选粘贴、TXT或DOCX英文讲稿，统一比较完整讲稿，定位并列出待核对的词面差异。
-- 身体晃动、歪头提醒，以及可选的微笑提示。
+- 身体晃动、歪头提醒，以及可选的表情变化提醒；表情只依据可靠画面，停顿、静音或关闭麦克风时仍可判断，视觉证据不足时暂停。
 - 可调整的目标语速、提醒间隔和功能开关；支持导出字幕、指标及用户反馈，供练习后回顾。
 
 字幕会随着识别结果更新，稳定文字中的重复／犹豫及讲稿差异可实时标红，不必等语段定稿。视频内字幕与下方记录统一将待核对候选显示为红字及红色背景。红字不代表确认口误，识别修订或回撤后同步更新；未稳定尾部暂不标记，普通稳定前缀下划线只表示识别状态。用户练后确认的口误以实线和字重区分，标为有意表达或识别错误的候选取消红色。姿态反馈会参考个人基线，提醒策略也会考虑持续时间和打扰频率。
+
+表情变化检测目前作为步骤7阶段版本保留，仍可能出现误提醒、短促提示、撤下偏晚和可用画面覆盖不足。嘴型暂不可比较时主要依据眉部，细微或渐变表情可能漏检；提示只描述近期可观察变化，不判断情绪或整场表现，尚未达到全部验收目标。
 
 ### 录制与录后修复
 
@@ -41,7 +43,7 @@ StageCue 是 AIAA 3800 Human-Centered AI 课程的期末项目，是一个帮助
 | 本地服务       | Node.js                                                         | 提供页面、管理录后任务、调用 Python 处理器和云端服务         |
 | 实时英文字幕   | sherpa-onnx 英文流式 Zipformer（CPU）                            | 常驻本机识别服务，逐块收音、字幕修订与语段结束确认           |
 | 基础语音识别   | Whisper tiny multilingual Q8、Transformers.js、ONNX Runtime Web | 在浏览器中通过 WASM 生成转写文本                             |
-| 姿态与面部动作 | MediaPipe Pose Landmarker Lite、Face Landmarker                 | 提取身体关键点和微笑相关系数，为规则反馈提供输入             |
+| 姿态与面部动作 | MediaPipe Pose Landmarker Lite、Face Landmarker                 | 提取身体关键点及眉毛、嘴角等表情系数，为时序规则提供输入     |
 | 可选增强识别   | faster-whisper small（CPU INT8）、Silero VAD                    | 为录后处理提供转写、词时间戳和语音活动区间，目前主要面向英文 |
 | 本地媒体处理   | Python、NumPy、OpenCV、FFmpeg、Rubber Band                      | 分析和处理音视频、同步剪辑、调速、降噪及姿态平滑             |
 | 云端短句修复   | ElevenLabs `eleven_multilingual_v2`、Sync `lipsync-2`           | 生成配音和口型同步片段                                       |
@@ -179,7 +181,8 @@ HumanAI/
     │   ├── view.mjs / transcript.mjs   指标、叠加提示、字幕标记等 DOM/Canvas 渲染
     │   ├── sensors.mjs                实时音频分段/队列、Pose 采集与取消
     │   ├── browser-speech.mjs         可选 Web Speech 字幕生命周期
-    │   ├── face-input.mjs             面部采集与微笑规则
+    │   ├── face-input.mjs             面部关键点与表情系数采集
+    │   ├── expression.mjs             可靠画面中的表情变化与证据质量
     │   ├── tracking.mjs / cues.mjs    语速/姿态跟踪、提醒策略
     │   ├── coaching.mjs               实时声学、歪头、讲稿辅助
     │   └── styles.css / experience.css 实时页面专属样式

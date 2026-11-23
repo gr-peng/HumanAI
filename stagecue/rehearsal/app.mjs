@@ -646,7 +646,6 @@ function render() {
   const needsFace = s.smile || s.showDetection || s.pace || !$('liveCaption').hidden;
   if (session.phase === 'active' && camera.active && needsFace && !session.faceFailed) face.start();
   else if ((!camera.active || !needsFace) && (face.model || face.loading)) face.stop();
-  view.renderFaceStatus(s);
   const validPose = camera.active && t - session.poseAt < 1 ? session.poseState : null;
   const validFace =
     camera.active &&
@@ -654,13 +653,18 @@ function render() {
     performance.now() - session.faceState.at < 1000
       ? session.faceState
       : null;
+  session.expressionState = session.expression.update(validFace, {
+    at: performance.now(),
+    enabled: s.smile && session.phase === 'active',
+  });
+  view.renderFaceStatus(s);
   view.renderMetrics(t, s, p, validPose);
   if (session.phase === 'active') {
     const events = session.policy.update({
       now: t,
       pace: audio.active ? p : null,
       pose: validPose,
-      face: validFace,
+      face: validFace ? { ...validFace, expression: session.expressionState } : null,
       voiceActive: session.voiceActive,
       settings: s,
       enabled: !session.muted,
@@ -861,8 +865,8 @@ for (const id of [
   $(id).addEventListener('input', () => {
     if (id === 'goalPace' || id === 'goalSmile') session.faceFailed = false;
     if (id === 'goalSmile') {
-      face.neutralSince = null;
-      session.faceState.remind = false;
+      session.expression.reset();
+      session.expressionState = { status: 'off' };
     }
     $('cooldownLabel').textContent = `${$('cooldown').value} 秒`;
     recordSettings();

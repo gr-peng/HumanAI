@@ -2,6 +2,7 @@ import { PaceTracker, PoseTracker } from './tracking.mjs';
 import { CuePolicy } from './cues.mjs';
 import { HeadCoach, ScriptGuide } from './coaching.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
+import { ExpressionCoach } from './expression.mjs';
 
 // State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
 export function createRehearsalState() {
@@ -34,6 +35,8 @@ export function createRehearsalState() {
     voiceWindows: [],
     lastPoints: null,
     faceState: { status: 'off' },
+    expression: new ExpressionCoach(),
+    expressionState: { status: 'off' },
     faceFailed: false,
     localMode: false,
     asrFailed: false,
@@ -70,6 +73,8 @@ export function resetRehearsalState(session, settings, script) {
   session.faceFailed = false;
   session.lastPoints = null;
   session.faceState = { status: 'off' };
+  session.expression = new ExpressionCoach();
+  session.expressionState = { status: 'off' };
   session.voiceActive = false;
   session.asrFailed = false;
   session.captionResults = new Map();
@@ -114,7 +119,7 @@ export function sessionReport(session) {
       'Partial syllables may be omitted by ASR',
       'Script alignment compares words, not intended meaning or pronunciation',
       'Missing word times remain null; token starts do not provide word ends',
-      'Rule-based geometry and optional smile coefficients; not an emotion assessment',
+      'Temporal face variation from reliable video, independent of speech or microphone state; not emotion or speaking-intent assessment',
       'No raw audio or video included',
     ],
   };

@@ -37,28 +37,6 @@ export class PoseInput {
   }
   async start() {
     const generation = ++this.generation;
-    this.onStatus('loading', '加载本地姿态模型…');
-    this.observe('loading');
-    const model = await createPoseModel(
-      {
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.6,
-        minPosePresenceConfidence: 0.6,
-        minTrackingConfidence: 0.6,
-      },
-      () => generation === this.generation,
-    ).catch((error) => {
-      if (generation === this.generation) this.observe('error', { message: error.message });
-      throw error;
-    });
-    if (!model) throw abort();
-    if (generation !== this.generation) {
-      model.close();
-      throw abort();
-    }
-    this.model = model;
-    this.poseConnections = model.constructor.POSE_CONNECTIONS || [];
     try {
       this.onStatus('permission', '等待摄像头权限…');
       this.observe('loading', { message: '等待摄像头权限' });
@@ -81,7 +59,7 @@ export class PoseInput {
       if (generation !== this.generation) throw abort();
       this.onEnded = () => {
         this.stop();
-        this.onStatus('error', '摄像头已断开，姿态反馈已暂停。');
+        this.onStatus('error', '摄像头已断开，视觉反馈已暂停。');
         this.observe('error', { message: '摄像头已断开' });
       };
       stream.getTracks().forEach((t) => t.addEventListener('ended', this.onEnded));
@@ -90,7 +68,9 @@ export class PoseInput {
       this.lastVideo = -1;
       this.onReady();
       this.onStatus('active', '摄像头已连接');
-      this.loop();
+      // Preview and Face can use the stream while Pose loads or if it fails.
+      // Only stop() owns the shared camera tracks; model errors release Pose alone.
+      void this.startPose(generation);
     } catch (error) {
       if (generation === this.generation) {
         this.stop();
@@ -99,8 +79,35 @@ export class PoseInput {
       throw error;
     }
   }
+  async startPose(generation) {
+    this.observe('loading', { message: '加载本地姿态模型' });
+    try {
+      const model = await createPoseModel(
+        {
+          runningMode: 'VIDEO',
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.6,
+          minPosePresenceConfidence: 0.6,
+          minTrackingConfidence: 0.6,
+        },
+        () => generation === this.generation,
+      );
+      if (!model) return;
+      if (generation !== this.generation) {
+        model.close();
+        return;
+      }
+      this.model = model;
+      this.poseConnections = model.constructor.POSE_CONNECTIONS || [];
+      this.loop();
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.stopPose();
+      this.observe('error', { message: error.message });
+    }
+  }
   loop = () => {
-    if (!this.active) return;
+    if (!this.active || !this.model) return;
     const timestamp = performance.now();
     if (
       timestamp - this.last >= 120 &&
@@ -128,8 +135,7 @@ export class PoseInput {
         });
         this.onFrame(points, this.now(), this.video.videoWidth / this.video.videoHeight);
       } catch (error) {
-        this.stop();
-        this.onStatus('error', `姿态检测中断：${error.message}`);
+        this.stopPose();
         this.observe('error', { message: error.message });
         return;
       }
@@ -139,18 +145,22 @@ export class PoseInput {
   stop() {
     this.generation++;
     this.active = false;
-    cancelAnimationFrame(this.frame);
     this.stream?.getTracks().forEach((t) => {
       t.removeEventListener('ended', this.onEnded);
       t.stop();
     });
     this.stream = null;
     this.video.srcObject = null;
+    this.stopPose();
+    this.observe('off');
+  }
+  stopPose() {
+    cancelAnimationFrame(this.frame);
     this.model?.close();
     this.model = null;
     this.inputFrame = undefined;
+    this.poseConnections = [];
     this.onFrame(null, this.now(), 4 / 3);
-    this.observe('off');
   }
 }
 

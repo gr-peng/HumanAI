@@ -78,6 +78,11 @@ export function detectionPresentation(row) {
       state: '正在提醒',
       reason: row.rule === 'off' ? '此类提醒已关闭，当前提示结束后不再显示。' : '',
     };
+  if (row.id === 'face' && row.rule === 'unavailable')
+    return {
+      state: row.expressionStatus === 'collecting' ? '数据不足' : '暂无法判断',
+      reason: row.reason,
+    };
   if (
     row.id === 'voice' &&
     row.detection === 'tracked' &&

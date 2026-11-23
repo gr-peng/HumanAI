@@ -344,7 +344,7 @@ export function createRehearsalView({
   function renderFaceStatus(s) {
     $('faceStatus').textContent =
       !s.smile && !s.showDetection && !s.pace
-        ? '未开启 · 眼神功能暂缓'
+        ? '表情提醒未开启'
         : session.faceState.status === 'loading'
           ? '加载本地表情模型…'
           : session.faceState.status === 'error'
@@ -353,11 +353,13 @@ export function createRehearsalView({
               ? '脸部不清晰 · 语速提示使用固定位置'
               : session.faceState.status === 'active'
                 ? s.smile
-                  ? '本地观察嘴角 · 不判断情绪'
+                  ? session.expressionState.reason || '正在观察画面中的表情变化'
                   : s.showDetection
-                    ? '显示检测结果 · 微笑建议未开启'
-                    : '仅用于语速提示定位 · 微笑建议未开启'
-                : '开始练习后启用';
+                    ? '显示检测结果 · 表情提醒未开启'
+                    : '仅用于提示定位 · 表情提醒未开启'
+                : session.phase === 'active' && s.smile && !camera.active
+                  ? '摄像头未开启，暂无法判断表情变化'
+                  : '开始练习后启用';
   }
 
   function renderMetrics(t, s, p, validPose) {
@@ -463,7 +465,7 @@ export function createRehearsalView({
           timer: '时间提醒',
           voice: '语调与流畅度',
           head: '头部姿态',
-          smile: '亲和表达',
+          smile: '表情变化',
         }[session.currentCue.type]
       : '你的轻声教练';
     $('cueEvidence').textContent = fresh

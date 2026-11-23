@@ -29,9 +29,17 @@ const models = `
       const points=Array.from({length:478},(_,i)=>({
         x:s.faceX+.07*Math.cos(i*2*Math.PI/478),y:.25+.1*Math.sin(i*2*Math.PI/478)
       }));
+      points[33]={x:s.faceX-.04,y:.23};
+      points[263]={x:s.faceX+.04,y:.23};
+      points[1]={x:s.faceX+.08*s.faceYaw,y:.26};
+      points[152]={x:s.faceX,y:.35};
       return {faceLandmarks:[points],faceBlendshapes:[{categories:[
         {categoryName:'mouthSmileLeft',score:s.smile},
-        {categoryName:'mouthSmileRight',score:s.smile}
+        {categoryName:'mouthSmileRight',score:s.smile},
+        ...['browInnerUp','browOuterUpLeft','browOuterUpRight','browDownLeft','browDownRight',
+          'mouthFrownLeft','mouthFrownRight','mouthPucker','eyeBlinkLeft','eyeBlinkRight']
+          .map(categoryName=>({categoryName,score:categoryName.startsWith('eyeBlink')&&s.blinkPeriodic&&s.faceCalls%6===0?.9:.02})),
+        {categoryName:'jawOpen',score:.1}
       ]}]};
     }
     close() {}
@@ -46,6 +54,7 @@ const sensors = `
     constructor(callbacks){Object.assign(this,callbacks);this.active=false;}
     async start(){
       this.active=true;this.onReady();this.origin=this.now();this.samplesSeen=0;
+      this.acousticEnd=this.origin;
       this.onStatus('active','测试音频已连接');
       const tick=()=>{
         const s=window.__cueTest,endSample=Math.round((this.now()-this.origin)*16000);
@@ -57,6 +66,11 @@ const sensors = `
           measurements:{voiceActive:s.speaking,sampleEnd:end}});
         this.onSamples(new Float32Array(endSample-this.samplesSeen),
           {sampleRate:16000,startSample:this.samplesSeen,audioOrigin:this.origin});
+        if(end-this.acousticEnd>=8){
+          this.onResult({start:this.acousticEnd,end,valid:true,acousticOnly:true,
+            acoustics:{voicedFrames:s.speaking?50:0,rangeSemitones:s.speaking?5:null}});
+          this.acousticEnd=end;
+        }
         this.samplesSeen=endSample;
       };
       tick();this.timer=setInterval(tick,100);
@@ -182,8 +196,10 @@ export async function runRehearsalCues(context, base, output) {
       speaking: false,
       invalid: false,
       faceX: 0.5,
+      faceYaw: 0,
       faceMissing: false,
       faceCalls: 0,
+      blinkPeriodic: false,
       smile: 0.7,
       poseMissing: false,
       shoulderShift: 0,
@@ -258,11 +274,89 @@ export async function runRehearsalCues(context, base, output) {
     await setInput(page, { speaking: true, faceMissing: true });
     await shown(page, 'paceCue');
     assert.equal(await page.locator('#faceCues').getAttribute('data-placement'), 'fixed');
-    await setInput(page, { faceMissing: false, poseMissing: true, smile: 0.1 });
+    await setInput(page, {
+      faceMissing: false,
+      poseMissing: true,
+      smile: 0.1,
+      faceYaw: 0.4,
+      blinkPeriodic: true,
+    });
     await page.locator('#goalSmile').check();
+    const expressionStart = await page.evaluate(() => performance.now());
     await shown(page, 'smileCue');
+    const expressionDelay = await page.evaluate(
+      (start) => performance.now() - start,
+      expressionStart,
+    );
+    assert.ok(
+      expressionDelay >= 4000 && expressionDelay < 6500,
+      `expression delay ${expressionDelay}`,
+    );
+    assert.equal(await page.locator('#smileCue').textContent(), '试着让表情更生动一点 💡');
     assert.equal(await page.locator('#paceCue').isVisible(), true);
     assert.equal(await page.locator('#idealPose').isHidden(), true);
+    const expressionHistory = await page.locator('#history li').count();
+    for (let sample = 0; sample < 36; sample++) {
+      await page.waitForTimeout(250);
+      assert.equal(
+        await page.locator('#smileCue').isVisible(),
+        true,
+        'ordinary blinks must not make established advice flicker',
+      );
+    }
+    assert.equal(await page.locator('#history li').count(), expressionHistory);
+    await setInput(page, { blinkPeriodic: false });
+    await setInput(page, { speaking: false });
+    for (let sample = 0; sample < 24; sample++) {
+      await page.waitForTimeout(250);
+      assert.equal(
+        await page.locator('#smileCue').isVisible(),
+        true,
+        'a long silence cannot withdraw visually supported expression advice',
+      );
+    }
+    await hidden(page, 'paceCue');
+    await setInput(page, { smile: 0.7 });
+    await hidden(page, 'smileCue');
+    assert.match(await page.locator('#faceStatus').textContent(), /可信的表情变化/);
+    await setInput(page, { smile: 0.1 });
+    await shown(page, 'smileCue');
+    assert.equal(
+      await page.evaluate(() => window.__cueTest.speaking),
+      false,
+      'a new visual interval can cue before speech resumes',
+    );
+    await setInput(page, { speaking: true });
+    await shown(page, 'paceCue');
+    await setInput(page, { faceYaw: -0.25 });
+    await page.waitForTimeout(900);
+    assert.equal(
+      await page.locator('#smileCue').isVisible(),
+      true,
+      'a usable reposition preserves supported advice',
+    );
+    await setInput(page, { faceYaw: 0.8 });
+    await hidden(page, 'smileCue');
+    assert.match(await page.locator('#faceStatus').textContent(), /脸部侧向较多/);
+    await setInput(page, { faceYaw: 0.4 });
+    const turnRecovery = await page.evaluate(() => performance.now());
+    await shown(page, 'smileCue');
+    assert.ok(
+      await page.evaluate((start) => performance.now() - start < 3000, turnRecovery),
+      'a brief turn does not require eight new seconds',
+    );
+    await setInput(page, { faceYaw: 0.8 });
+    await hidden(page, 'smileCue');
+    await page.waitForTimeout(2100);
+    assert.equal(await page.locator('#smileCue').isHidden(), true);
+    await setInput(page, { faceYaw: 0.4 });
+    await page.waitForTimeout(1200);
+    assert.equal(
+      await page.locator('#smileCue').isHidden(),
+      true,
+      'a prolonged side view clears the old evidence',
+    );
+    await shown(page, 'smileCue');
     await setInput(page, { smile: 0.7 });
     await hidden(page, 'smileCue');
     await setInput(page, { smile: 0.1 });
@@ -270,7 +364,7 @@ export async function runRehearsalCues(context, base, output) {
     assert.equal(
       await page.locator('#smileCue').isHidden(),
       true,
-      'short low-smile changes do not trigger',
+      'a brief interval after expression change does not trigger',
     );
     await setInput(page, { faceMissing: true });
     await page.waitForFunction(
@@ -353,6 +447,24 @@ export async function runRehearsalCues(context, base, output) {
     assert.match(await page.locator('#rateDetail').textContent(), /缺失|不可用|暂停/);
     await page.locator('#stop').click();
     await shown(page, 'review');
+    // A camera-only round must observe expressions without starting audio/ASR.
+    await page.locator('#useCamera').check();
+    await page.locator('#useMic').uncheck();
+    await page.locator('#goalSmile').check();
+    await setInput(page, { speaking: false, invalid: false, faceMissing: false, smile: 0.1 });
+    await page.locator('#start').click();
+    await page.waitForFunction(
+      () => document.querySelector('#sessionState').textContent === '练习进行中',
+    );
+    await shown(page, 'smileCue');
+    assert.equal(await page.locator('#useMic').isChecked(), false);
+    assert.equal(await page.locator('#paceCue').isHidden(), true);
+    assert.equal(await page.locator('#rate').textContent(), '—');
+    await setInput(page, { smile: 0.7 });
+    await hidden(page, 'smileCue');
+    await page.locator('#stop').click();
+    await shown(page, 'review');
+    assert.equal(await page.locator('#smileCue').isHidden(), true);
     assert.deepEqual(errors, []);
     assert.equal(
       await page.evaluate(() =>
@@ -363,7 +475,9 @@ export async function runRehearsalCues(context, base, output) {
     return [
       'stable-word pace advice before any final, short/long silence, recovery and invalid input',
       'face anchoring without smile/debug goals and fixed fallback without face/camera',
-      'two-second smile advice without pose, recovery and loss reset',
+      'early expression advice with periodic blinks, stable display, confirmed-change recovery and loss reset',
+      'visual expression accumulation, maintenance and recovery during silence and microphone-off practice',
+      'mild off-axis expression advice, brief turn recovery and prolonged side-view protection',
       'concurrent advice, shared controls, stable history and independent debug landmarks',
       'face-edge placement across four viewports avoids face, body cue and subtitles',
     ];

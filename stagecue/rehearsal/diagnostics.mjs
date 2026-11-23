@@ -261,15 +261,29 @@ export function diagnosticSnapshot({
       {
         ...inputs.face?.measurements,
         smile: face?.smile ?? null,
-        remind: !!face?.remind,
-        smileLimit: 0.18,
-        requiredNeutralMs: 2000,
+        ...session.expressionState?.measurements,
+        remind: !!session.expressionState?.remind,
+        lowVariationMs: session.expressionState?.lowVariationMs ?? 0,
       },
       ['smile'],
-      '微笑系数低于 0.18 且连续约 2 秒才产生候选；不判断情绪',
+      session.expressionState?.reason || '等待可靠面部与表情变化证据',
       overlays.smile,
     ),
   ];
+  const faceRow = rows.find((item) => item.id === 'face');
+  if (
+    settings.smile &&
+    session.phase === 'active' &&
+    faceRow.detection === 'tracked' &&
+    !faceRow.displayed &&
+    !faceRow.candidates.length &&
+    !['varied', 'low-variation'].includes(session.expressionState?.status)
+  ) {
+    faceRow.rule = 'unavailable';
+    faceRow.ruleLabel = ruleLabels.unavailable;
+    faceRow.reason = session.expressionState?.reason || '等待可靠面部与表情变化证据';
+    faceRow.expressionStatus = session.expressionState?.status || 'collecting';
+  }
   const paceDetection = session.asrFailed
     ? 'error'
     : soundState !== 'tracked'
