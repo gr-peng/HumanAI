@@ -22,6 +22,7 @@ import { FaceInput } from './face-input.mjs';
 import { LocalSpeech } from './local-speech.mjs';
 import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mjs';
 import { createDetectionView } from './detection-view.mjs';
+import { acousticEvidence, VOICE_CUE } from './acoustics.mjs';
 
 const session = createRehearsalState();
 const scriptInput = createScriptInput();
@@ -254,6 +255,7 @@ const audio = new AudioInput({
   onStatus: (s, t) => status('audio', s, t),
   onLevel: ({ rms, voiceActive: speaking, speechDetected, start, end }) => {
     session.voiceActive = speaking;
+    if (!audio.active) session.acoustics.reset();
     if (session.localMode && Number.isFinite(start) && Number.isFinite(end))
       session.pace.activity({ start, end, voiceActive: speechDetected ?? speaking });
     const amount = clamp(rms * 15, 0, 1);
@@ -264,14 +266,18 @@ const audio = new AudioInput({
     });
   },
   onSamples: (samples, position) => {
+    session.acoustics.feed(samples, position);
+    // Capture begins before ASR is ready. Keep the original microphone clock
+    // for pace coverage, even when the first accepted ASR block arrives later.
+    session.pace.progress({
+      audioOrigin: position.audioOrigin,
+      capturedEnd:
+        position.audioOrigin + (position.startSample + samples.length) / position.sampleRate,
+      processedEnd: Math.max(position.audioOrigin, session.pace.processedEnd),
+    });
     if (session.localMode) localSpeech.feed(samples, position);
   },
-  onResult: (segment) => {
-    if (segment.acoustics && segment.valid !== false) {
-      session.voiceWindows.push({ ...segment.acoustics, start: segment.start, end: segment.end });
-      session.voiceWindows = session.voiceWindows.slice(-3);
-    }
-  },
+  onResult: () => {},
 });
 const localSpeech = new LocalSpeech({
   onEvent: (event) => {
@@ -424,9 +430,11 @@ function inspectIssue(issue) {
 }
 
 function voiceFeedback(p, t, s) {
-  const a = session.voiceWindows.at(-1),
-    fresh = a && t - a.end <= 15,
-    extra = [];
+  const extra = [];
+  const a = (session.acousticState = session.acoustics.snapshot(
+    t,
+    s.voice && audio.active && ['starting', 'active'].includes(session.phase),
+  ));
   $('paceAdvice').textContent = !s.pace
     ? '本轮关闭'
     : !p.reliable || !p.canCue
@@ -439,23 +447,19 @@ function voiceFeedback(p, t, s) {
   $('paceEvidence').textContent = p.reliable
     ? `第 ${p.windowStart.toFixed(1)}–${p.end.toFixed(1)} 秒约 ${p.rate} ${s.unit}（含停顿），数据落后 ${p.age.toFixed(1)} 秒；目标 ${s.minRate}–${s.maxRate}。`
     : paceExplanation(p);
-  const flat =
-    fresh &&
-    session.voiceWindows.length >= 2 &&
-    session.voiceWindows
-      .slice(-2)
-      .every((v) => v.rangeSemitones !== null && v.rangeSemitones < 2 && v.voicedFrames >= 12);
   $('toneAdvice').textContent = !s.voice
     ? '本轮关闭'
-    : !fresh || a.rangeSemitones === null
-      ? '等待音高信号'
-      : flat
-        ? '音高变化较少'
-        : '正在观察语调变化';
-  $('toneEvidence').textContent =
-    fresh && a.rangeSemitones !== null
-      ? `最近片段音高变化约 ${a.rangeSemitones.toFixed(1)} 半音。${flat ? '连续两段变化较少。' : '不判断情绪或表达好坏。'}`
-      : '需要足够清晰的人声；不会把安静当作语调问题。';
+    : {
+        off: '等待收音',
+        collecting: '正在观察声音变化',
+        'low-variation': '近期声音变化较少',
+        varied: '当前未达低变化条件',
+        pause: '停顿中',
+        soft: '轻声或信号偏弱',
+        unavailable: '声音依据不足',
+        stale: '声音依据已过期',
+      }[a.status];
+  $('toneEvidence').textContent = acousticEvidence(a);
   const recent = session.issues
     .filter((i) => i.type !== 'script' && t - (i.observedAt ?? i.endTime) <= 25 && !i.feedback)
     .concat(session.liveIssues.filter((i) => i.type !== 'script' && t - i.observedAt <= 25));
@@ -471,13 +475,16 @@ function voiceFeedback(p, t, s) {
     : recent.length
       ? '红字为重复或犹豫待核对候选；稳定文字仍可修订，结束后可核对。'
       : '仅根据已识别文字；犹豫、重复或半截音节可能漏识别，请核对实际发言。';
-  if (audio.active && s.voice && flat)
+  if (a.remind)
     extra.push({
       id: 'flat',
       type: 'voice',
       priority: 1,
-      title: '试着给关键词一点重音',
-      evidence: '连续两个片段音高变化较少；若是有意平稳表达，可以忽略。',
+      title: VOICE_CUE,
+      ruleVersion: a.ruleVersion,
+      evidenceStart: a.start,
+      evidenceEnd: a.end,
+      evidence: acousticEvidence(a),
     });
   if (audio.active && !session.asrFailed && s.voice && recent.length)
     extra.push({
@@ -540,6 +547,9 @@ async function start() {
   $('toggleCues').textContent = '暂停提醒';
   $('toggleCues').setAttribute('aria-pressed', 'false');
   setPhase('starting');
+  // ASR has its own status/cancellation. Its preparation never gates capture
+  // or turns a working microphone into a device error.
+  if (session.localMode) localSpeech.prepare().catch(() => {});
   const jobs = [];
   for (const [kind, enabled, input] of [
     ['camera', $('useCamera').checked, camera],
@@ -548,9 +558,9 @@ async function start() {
     if (enabled)
       jobs.push(
         (async () => {
-          if (kind === 'audio' && session.localMode) await localSpeech.prepare();
           if (epoch !== session.generation) return;
           await input.start('english', { transcribe: false });
+          if (epoch === session.generation && (camera.active || audio.active)) setPhase('active');
         })().catch((error) => {
           if (epoch === session.generation && error.name !== 'AbortError')
             status(kind, 'error', deviceError(error, kind === 'camera' ? '摄像头' : '麦克风'));
@@ -598,7 +608,7 @@ async function stop(message = '') {
     const incomplete = finished.some((result) => result?.incomplete);
     if (incomplete) {
       session.lateResultWarning = true;
-      announce('设备已关闭。最后一段识别等待超时，复盘仅包含已完成的片段。');
+      announce('设备已关闭。部分收音未完成转写，复盘仅包含已完成的片段。');
     }
     setPhase('finished');
     clearPartial();
@@ -643,7 +653,7 @@ function render() {
     if (alignment) renderPartial(session.partialSegment, alignment);
   }
   const extraCandidates = voiceFeedback(p, t, s);
-  const needsFace = s.smile || s.showDetection || s.pace || !$('liveCaption').hidden;
+  const needsFace = s.smile || s.showDetection || s.pace || s.voice || !$('liveCaption').hidden;
   if (session.phase === 'active' && camera.active && needsFace && !session.faceFailed) face.start();
   else if ((!camera.active || !needsFace) && (face.model || face.loading)) face.stop();
   const validPose = camera.active && t - session.poseAt < 1 ? session.poseState : null;
@@ -690,6 +700,7 @@ function render() {
         trendWindowEnd: p.trendEnd,
         trendAge: p.trendAge,
         fast: { ...p.fast, rate: p.fast.reliable ? p.fast.rate : null },
+        acoustics: { ...session.acousticState },
         pose: validPose?.calibrated
           ? { range: validPose.range, sway: validPose.sway, upperOnly: validPose.upperOnly }
           : null,
@@ -746,7 +757,7 @@ function render() {
       body: !$('idealPose').hasAttribute('hidden'),
       smile: !$('smileCue').hidden,
       pace: !$('paceCue').hidden,
-      voice: !$('voiceCue').hidden,
+      voice: !$('voiceCue').hidden || !$('toneCue').hidden,
       card: $('cueCard').classList.contains('has-cue') ? session.currentCue?.id : null,
     },
   });
@@ -863,11 +874,12 @@ for (const id of [
   'duration',
 ])
   $(id).addEventListener('input', () => {
-    if (id === 'goalPace' || id === 'goalSmile') session.faceFailed = false;
+    if (id === 'goalPace' || id === 'goalSmile' || id === 'goalVoice') session.faceFailed = false;
     if (id === 'goalSmile') {
       session.expression.reset();
       session.expressionState = { status: 'off' };
     }
+    if (id === 'goalVoice') session.acoustics.reset();
     $('cooldownLabel').textContent = `${$('cooldown').value} 秒`;
     recordSettings();
     render();

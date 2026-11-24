@@ -76,7 +76,16 @@ export function placeCaption({ bounds, width, height, faces = [] }) {
 
 // Bounds already exclude the header, subtitles and bottom controls. Keep the
 // previous side while it fits, then try the opposite side and above/below.
-export function placeFaceCues({ face, bounds, width, height, previousSide, obstacles = [] }) {
+export function placeFaceCues({
+  face,
+  bounds,
+  width,
+  height,
+  previousSide,
+  obstacles = [],
+  allowDock = false,
+}) {
+  if (allowDock && (width > bounds.width || height > bounds.height)) return { side: 'dock' };
   const limit = (x, y, side) => ({
     x: clamp(x, bounds.x, Math.max(bounds.x, bounds.x + bounds.width - width)),
     y: clamp(y, bounds.y, Math.max(bounds.y, bounds.y + bounds.height - height)),
@@ -88,10 +97,17 @@ export function placeFaceCues({ face, bounds, width, height, previousSide, obsta
     limit(bounds.x, bounds.y, 'fixed'),
     limit(bounds.x + bounds.width - width, bounds.y, 'fixed'),
   ];
-  if (!face)
-    return fallback.sort((a, b) =>
+  if (allowDock)
+    fallback.push(
+      limit(bounds.x, bounds.y + bounds.height - height, 'fixed'),
+      limit(bounds.x + bounds.width - width, bounds.y + bounds.height - height, 'fixed'),
+    );
+  if (!face) {
+    const best = fallback.sort((a, b) =>
       obstacles.reduce((n, r) => n + overlap(a, r) - overlap(b, r), 0),
     )[0];
+    return allowDock && obstacles.some((r) => overlap(best, r) > 0) ? { side: 'dock' } : best;
+  }
   const gap = 12,
     middleY = face.y + (face.height - height) / 2,
     candidates = [
@@ -103,10 +119,11 @@ export function placeFaceCues({ face, bounds, width, height, previousSide, obsta
   if (previousSide === 'left') [candidates[0], candidates[1]] = [candidates[1], candidates[0]];
   // The score is only a last resort for an extreme close-up that leaves no
   // completely free rectangle; normal placements never overlap the face/cues.
-  return [...candidates, ...fallback]
+  const best = [...candidates, ...fallback]
     .map((box) => ({
       box,
       score: overlap(box, face) + obstacles.reduce((n, r) => n + overlap(box, r), 0),
     }))
-    .sort((a, b) => a.score - b.score)[0].box;
+    .sort((a, b) => a.score - b.score)[0];
+  return allowDock && best.score > 0 ? { side: 'dock' } : best.box;
 }

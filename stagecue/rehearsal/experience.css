@@ -198,6 +198,23 @@
   max-width: 100%;
 }
 
+.cue-dock:not([hidden]) {
+  padding: 10px 12px;
+  background: #142d24;
+  border-radius: 0 0 12px 12px;
+}
+
+.cue-dock .face-cues {
+  position: static;
+  flex-direction: row;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.cue-dock .body-cue {
+  white-space: normal;
+}
+
 .face-cues .pace-cue {
   font-size: 16px;
   font-weight: 650;

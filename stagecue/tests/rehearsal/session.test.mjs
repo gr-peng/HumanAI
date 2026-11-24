@@ -24,6 +24,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   const session = createRehearsalState();
   const firstPace = session.pace;
   const firstExpression = session.expression;
+  const firstAcoustics = session.acoustics;
   session.generation = 4;
   session.localMode = true;
   session.deviceStates.audio = 'active';
@@ -31,7 +32,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.issues.push({ type: 'repeat', time: 3 });
   session.liveIssues.push({ type: 'repeat', provisional: true, observedAt: 3 });
   session.metricHistory.push({ time: 1, rate: 200 });
-  session.voiceWindows.push({ rangeSemitones: 1 });
+  session.acousticState = { status: 'low-variation', remind: true };
   session.poseState = { calibrated: true };
   session.headState = { ready: true };
   session.faceFailed = true;
@@ -52,7 +53,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.reference.language, 'chinese');
   assert.equal(session.reference.script.map((token) => token.text).join(''), '今天分享一个想法');
   assert.deepEqual(session.settingsHistory, [{ time: 0, ...settings }]);
-  for (const key of ['cues', 'issues', 'liveIssues', 'metricHistory', 'voiceWindows']) {
+  for (const key of ['cues', 'issues', 'liveIssues', 'metricHistory']) {
     assert.deepEqual(session[key], []);
   }
   assert.equal(session.poseState, null);
@@ -64,6 +65,9 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.voiceActive, false);
   assert.deepEqual(session.expressionState, { status: 'off' });
   assert.notEqual(session.expression, firstExpression);
+  assert.notEqual(session.acoustics, firstAcoustics);
+  assert.deepEqual(session.acousticState, { status: 'off', remind: false });
+  assert.equal(session.acoustics.frames.length, 0);
   assert.equal(session.asrFailed, false);
   assert.equal(session.captionResults.size, 0);
   assert.deepEqual(session.diagnostics.inputs, {});

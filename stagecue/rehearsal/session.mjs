@@ -3,6 +3,7 @@ import { CuePolicy } from './cues.mjs';
 import { HeadCoach, ScriptGuide } from './coaching.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { ExpressionCoach } from './expression.mjs';
+import { AcousticCoach } from './acoustics.mjs';
 
 // State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
 export function createRehearsalState() {
@@ -32,7 +33,8 @@ export function createRehearsalState() {
     reference: new ScriptGuide(),
     issues: [],
     liveIssues: [],
-    voiceWindows: [],
+    acoustics: new AcousticCoach(),
+    acousticState: { status: 'off', remind: false },
     lastPoints: null,
     faceState: { status: 'off' },
     expression: new ExpressionCoach(),
@@ -68,7 +70,8 @@ export function resetRehearsalState(session, settings, script) {
   session.headState = null;
   session.issues = [];
   session.liveIssues = [];
-  session.voiceWindows = [];
+  session.acoustics = new AcousticCoach();
+  session.acousticState = { status: 'off', remind: false };
   session.reference = new ScriptGuide(script, settings.language);
   session.faceFailed = false;
   session.lastPoints = null;
@@ -120,6 +123,7 @@ export function sessionReport(session) {
       'Script alignment compares words, not intended meaning or pronunciation',
       'Missing word times remain null; token starts do not provide word ends',
       'Temporal face variation from reliable video, independent of speech or microphone state; not emotion or speaking-intent assessment',
+      'Voice variation uses local periodicity, envelope and rhythm estimates; not semantic emphasis or a speech-quality score',
       'No raw audio or video included',
     ],
   };

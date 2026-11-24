@@ -173,12 +173,12 @@ test('different cue types coexist, with one candidate per type and no extra dela
     settings: { ...settings, timer: true },
     extraCandidates: [
       head,
-      { id: 'flat', type: 'voice', priority: 2, title: '重音变化', evidence: '两段平坦' },
+      { id: 'flat', type: 'voice', priority: 2, title: '声音变化', evidence: '连续声学已确认' },
       { id: 'fluency', type: 'voice', priority: 1, title: '短暂停顿', evidence: '重复候选' },
     ],
   };
-  assert.deepEqual(ids(update(policy, 269, overrides)), ['head', 'smile']);
-  assert.deepEqual(ids(update(policy, 271, overrides)), ['fast', 'flat', 'sway', 'time']);
+  assert.deepEqual(ids(update(policy, 269, overrides)), ['flat', 'head', 'smile']);
+  assert.deepEqual(ids(update(policy, 271, overrides)), ['fast', 'sway', 'time']);
   assert.deepEqual(ids(policy.active), ['fast', 'flat', 'head', 'smile', 'sway', 'time']);
   assert.equal(new Set(policy.active.map((cue) => cue.type)).size, policy.active.length);
 });

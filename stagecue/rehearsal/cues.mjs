@@ -182,7 +182,8 @@ export class CuePolicy {
                   c.evidenceWordCount > episode.evidenceWordCount &&
                   confirmation !== null &&
                   confirmation.rate > settings.maxRate + 5))
-            : ['timer', 'head', 'smile'].includes(c.type) ||
+            : c.id === 'flat' ||
+              ['timer', 'head', 'smile'].includes(c.type) ||
               (ageSeconds >= 2 &&
                 (c.type !== 'pace' ||
                   episode.shownAt !== null ||

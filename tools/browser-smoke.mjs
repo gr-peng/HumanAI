@@ -7,6 +7,10 @@ import { chromium } from 'playwright';
 import { runRehearsalFlow } from '../stagecue/tests/rehearsal/flow.browser.mjs';
 import { runRehearsalDiagnostics } from '../stagecue/tests/rehearsal/diagnostics.browser.mjs';
 import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
+import {
+  runRehearsalAcoustics,
+  runRehearsalVoiceLayout,
+} from '../stagecue/tests/rehearsal/acoustics.browser.mjs';
 import { runRehearsalCameraLifecycle } from '../stagecue/tests/rehearsal/camera-lifecycle.browser.mjs';
 import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
 import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
@@ -172,6 +176,10 @@ try {
     report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalCues(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
+    report.checks.push(...(await runRehearsalAcoustics(context, base, output)));
+    report.checks.push(...(await runRehearsalVoiceLayout(context, base, output)));
+  }
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalCameraLifecycle(context, base)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')

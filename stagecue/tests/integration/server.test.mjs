@@ -14,6 +14,9 @@ test('static server exposes only app files, uses local-only media policy and blo
     assert.match(await home.text(), /StageCue/);
     assert.equal(home.headers.get('permissions-policy'), 'camera=(self), microphone=(self)');
     assert.match(home.headers.get('content-security-policy'), /connect-src 'self'/);
+    const acoustics = await fetch(base + '/rehearsal/acoustics.mjs');
+    assert.equal(acoustics.status, 200);
+    assert.match(await acoustics.text(), /class AcousticCoach/);
     for (const path of ['/server.mjs', '/setup_models.py', '/.env.local', '/..%2fREADME.md'])
       assert.equal((await fetch(base + path)).status, 404);
     assert.equal((await fetch(base, { method: 'POST' })).status, 405);

@@ -190,13 +190,23 @@ export class LocalSpeech {
     try {
       if (!this.resampler) {
         this.resampler = new StreamingResampler(sampleRate);
-        this.audioOrigin = audioOrigin;
-        this.committedEnd = audioOrigin;
+        this.captureOrigin = audioOrigin;
+        this.sampleOffset = startSample;
+        this.audioOrigin = audioOrigin + startSample / sampleRate;
+        this.committedEnd = this.audioOrigin;
         this.sessionId = crypto.randomUUID();
+        if (startSample > 0)
+          this.onGap({
+            start: audioOrigin,
+            end: this.audioOrigin,
+            text: '',
+            valid: false,
+            reason: '字幕准备期间的收音未转写；声音分析已独立运行。',
+          });
       }
-      if (sampleRate !== this.resampler.rate || audioOrigin !== this.audioOrigin)
+      if (sampleRate !== this.resampler.rate || audioOrigin !== this.captureOrigin)
         throw new Error('收音时间基准发生变化，字幕已暂停。');
-      const block = this.resampler.push(samples, startSample);
+      const block = this.resampler.push(samples, startSample - this.sampleOffset);
       this.queue.push(block);
       this.buffered += block.length;
       this.received += block.length;
@@ -213,7 +223,7 @@ export class LocalSpeech {
     // Successful audio requests advance even when the recognizer emits no text.
     // This is accepted-audio progress, not a promise that its last word is stable.
     this.onProgress({
-      audioOrigin: this.audioOrigin,
+      audioOrigin: this.captureOrigin,
       capturedEnd: this.audioOrigin + this.received / RATE,
       processedEnd: this.audioOrigin + this.sent / RATE,
     });
@@ -306,6 +316,11 @@ export class LocalSpeech {
     this.onStatus('error', error.message);
   }
   async finish() {
+    if (!this.active && !this.sessionId) {
+      const incomplete = !!this.failed || !!this.controller;
+      this.cancel();
+      return { incomplete };
+    }
     this.active = false;
     this.ending = true;
     const generation = this.generation;
@@ -339,6 +354,7 @@ export class LocalSpeech {
     this.generation++;
     this.active = false;
     this.controller?.abort();
+    this.controller = null;
     if (sessionId)
       this.request('cancel', { sessionId }, { signal: null, keepalive: true }).catch(() => {});
     for (const block of this.queue) block.fill(0);
@@ -347,6 +363,7 @@ export class LocalSpeech {
     this.inFlight = 0;
     this.processing = null;
     this.resampler = null;
+    this.captureOrigin = this.sampleOffset = null;
     this.lastEvent = null;
     this.committedEnd = null;
     this.sessionId = null;
