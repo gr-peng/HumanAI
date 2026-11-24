@@ -223,7 +223,7 @@ function settings() {
     minRate: Number($('minRate').value),
     maxRate: Number($('maxRate').value),
     duration: Number($('duration').value),
-    cooldown: Number($('cooldown').value),
+    cooldown: 3,
     pace: $('goalPace').checked,
     posture: $('goalPose').checked,
     timer: $('goalTime').checked,
@@ -898,7 +898,6 @@ for (const id of [
   'goalVoice',
   'goalHead',
   'goalSmile',
-  'cooldown',
   'duration',
 ])
   $(id).addEventListener('input', () => {
@@ -908,7 +907,6 @@ for (const id of [
       session.expressionState = { status: 'off' };
     }
     if (id === 'goalVoice') session.acoustics.reset();
-    $('cooldownLabel').textContent = `${$('cooldown').value} 秒`;
     recordSettings();
     render();
   });
@@ -959,7 +957,6 @@ addEventListener('pagehide', () => {
   audio.cancel();
   cancelLocalSpeech();
 });
-if (matchMedia('(max-width: 959px)').matches) $('voiceDetails').open = false;
 publishEmphasis();
 setInterval(render, 250);
 render();

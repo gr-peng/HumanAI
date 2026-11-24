@@ -6,7 +6,9 @@ export class EmphasisCoach {
     this.reset('');
   }
   reset(text) {
-    if (text === this.text && ['complete', 'loading'].includes(this.status)) return;
+    // A repeated import checks model/prompt version before reusing a completed
+    // result. In-flight preparation is still shared; rehearsal never calls reset.
+    if (text === this.text && this.status === 'loading') return;
     this.cancel();
     this.text = text;
     this.version++;

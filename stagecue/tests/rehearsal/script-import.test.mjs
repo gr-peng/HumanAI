@@ -89,7 +89,7 @@ test('real Python DOCX parser joins split runs and preserves paragraphs, tables,
     'I use StageCue & OpenAI.\tNow.\nNew line.\n\nFirst cell\nSecond cell 😀',
   );
   assert.equal(result.format, 'docx');
-  assert.match(result.warnings[0], /请检查预览/);
+  assert.deepEqual(result.warnings, ['已提取正文和表格文字，请检查预览。']);
 });
 
 test('DOCX uses final revision text and excludes deleted text, drawings and header parts', async () => {

@@ -89,12 +89,7 @@ export async function extractScript(data, format, options = {}) {
   return {
     text,
     format,
-    warnings:
-      format === 'docx'
-        ? [
-            '仅导入正文与表格文字；图片、页眉页脚、批注和格式不保留。修订保留插入文字，忽略删除文字。请检查预览。',
-          ]
-        : [],
+    warnings: format === 'docx' ? ['已提取正文和表格文字，请检查预览。'] : [],
   };
 }
 

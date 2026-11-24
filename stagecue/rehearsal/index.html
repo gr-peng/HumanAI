@@ -43,8 +43,8 @@
       <div id="notice" class="notice" role="status" hidden></div>
       <div class="workspace practice-workspace">
         <aside id="audioCoach" class="audio-coach" aria-label="声音建议">
-          <details id="voiceDetails" class="panel voice-summary" open>
-            <summary>声音建议</summary>
+          <section class="panel" aria-labelledby="voiceHeading">
+            <h2 id="voiceHeading">声音建议</h2>
             <p class="eyebrow">LISTEN TO YOUR DELIVERY</p>
             <div class="coach-channel">
               <span>PACE · 语速</span><strong id="paceAdvice">等待语音</strong>
@@ -58,7 +58,7 @@
               <span>FLOW · 流畅度</span><strong id="flowAdvice">等待字幕</strong>
               <p id="flowEvidence">重复、犹豫和自我纠正会标为待核对。</p>
             </div>
-          </details>
+          </section>
           <section id="cueCard" class="cue-card" aria-label="实时提醒">
             <div class="cue-top">
               <span class="cue-symbol" aria-hidden="true">✦</span
@@ -270,9 +270,6 @@
             </span>
           </div>
           <p class="small-muted">琥珀色是可选重点，点击查看建议；未标位置也可以强调。</p>
-          <p class="small-muted">
-            导入后仅将讲稿文字发送给DeepSeek以建议重点。实际转写、音视频与检测留在本机。
-          </p>
         </section>
         <aside class="sidebar">
           <section class="settings panel">
@@ -357,20 +354,6 @@
                 ><input id="goalTime" type="checkbox" role="switch" checked
               /></label>
             </div>
-            <label class="cooldown-label" for="cooldown"
-              >重复提醒记录间隔 <output id="cooldownLabel">20 秒</output></label
-            ><input
-              id="cooldown"
-              class="slider"
-              type="range"
-              min="10"
-              max="60"
-              step="5"
-              value="20"
-            />
-            <p class="settings-note">
-              画面提示可同时出现；问题持续时保持显示，间隔只限制重复记录。
-            </p>
           </section>
 
           <section class="device-panel panel">

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paragraphs, validateSuggestions } from '../../rehearsal/server/emphasis.mjs';
-const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v2' };
+const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v3' };
 const suggestion = (quote) => ({
   quote,
   context: quote,
@@ -56,11 +56,12 @@ export async function runRehearsalEmphasisFlow(context, base) {
     pending = [],
     errors = [];
   let posts = 0,
-    configured = true;
+    configured = true,
+    promptVersion = service.promptVersion;
   page.on('pageerror', (e) => errors.push(e.message));
   await setup(page);
   await page.route('**/api/rehearsal/emphasis/status', (r) =>
-    r.fulfill({ json: { ...service, configured } }),
+    r.fulfill({ json: { ...service, configured, promptVersion } }),
   );
   await page.route('**/api/rehearsal/emphasis', (r) => {
     posts++;
@@ -74,7 +75,9 @@ export async function runRehearsalEmphasisFlow(context, base) {
   const complete = async (route) => {
     const { text, scriptVersion, ...extra } = route.request().postDataJSON();
     assert.deepEqual(extra, {});
-    await route.fulfill({ json: resultFor(text, scriptVersion) }).catch(() => {});
+    await route
+      .fulfill({ json: { ...resultFor(text, scriptVersion), promptVersion } })
+      .catch(() => {});
   };
   const state = () => page.evaluate(() => window.__emphasisFlow.emphasis.status);
   const waitState = (expected) =>
@@ -117,10 +120,26 @@ export async function runRehearsalEmphasisFlow(context, base) {
       assert.equal(await page.locator('#scriptFile').isDisabled(), false);
     }
     assert.equal(posts, 1, 'start/stop does not repeat or cancel preparation');
+    assert.equal(
+      await page.evaluate(() =>
+        window.__emphasisFlow.report().settings.every((s) => s.cooldown === 3),
+      ),
+      true,
+    );
     await importText(page, text, 'same.txt');
     await waitState('complete');
     assert.equal(posts, 1);
     const oldReport = await page.evaluate(() => window.__emphasisFlow.report());
+    promptVersion = 'next-prompt';
+    await importText(page, text, 'same-after-service-update.txt');
+    await complete(await next());
+    await waitState('complete');
+    assert.equal(posts, 2, 'new service prompt invalidates a completed same-script cache');
+    assert.equal(
+      await page.evaluate(() => window.__emphasisFlow.emphasis.result.promptVersion),
+      promptVersion,
+    );
+    assert.deepEqual(await page.evaluate(() => window.__emphasisFlow.report()), oldReport);
     await importText(page, 'Second clean water proposal.', 'second.txt');
     const old = await next();
     await importText(page, 'Third clean water proposal.', 'third.txt');
@@ -243,6 +262,15 @@ export async function runRehearsalEmphasis(context, base, output) {
         .count(),
       0,
     );
+    assert.equal(
+      await page.locator('#audioCoach details, #voiceDetails, #cooldown, #cooldownLabel').count(),
+      0,
+    );
+    assert.ok(
+      !(await page.locator('.script-panel').textContent()).includes(
+        '导入后仅将讲稿文字发送给DeepSeek',
+      ),
+    );
     const widths = [1440, 1280, 1024, 960, 768, 390, 320];
     for (const width of widths) {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 1000 });
@@ -266,6 +294,8 @@ export async function runRehearsalEmphasis(context, base, output) {
           card = box('emphasisCard');
         const video = document.querySelector('.stage').getBoundingClientRect();
         const workspace = document.querySelector('.practice-workspace').getBoundingClientRect();
+        const controls = document.querySelector('.transport').getBoundingClientRect();
+        const detection = document.querySelector('.detection-panel').getBoundingClientRect();
         return {
           overflow: document.documentElement.scrollWidth > innerWidth + 1,
           contained: card.left >= source.left - 1 && card.right <= source.right + 1,
@@ -276,13 +306,26 @@ export async function runRehearsalEmphasis(context, base, output) {
             card.bottom > video.top,
           share: video.width / workspace.width,
           scrollable: document.getElementById('emphasisSource').scrollHeight > source.height,
+          controlGap: detection.top - controls.bottom,
+          whiteSource:
+            getComputedStyle(document.getElementById('emphasisSource')).backgroundColor ===
+            'rgb(255, 255, 255)',
         };
       });
       assert.equal(layout.overflow, false, JSON.stringify({ width, layout }));
       assert.equal(layout.contained, true);
       assert.equal(layout.overlap, false);
       assert.equal(layout.scrollable, true);
-      if (width >= 1280) assert.ok(layout.share >= 0.5, JSON.stringify(layout));
+      assert.equal(layout.whiteSource, true);
+      assert.equal(
+        await page.locator('#toneEvidence').isVisible(),
+        true,
+        'voice explanation remains expanded',
+      );
+      if (width >= 1280) {
+        assert.ok(layout.share >= 0.5, JSON.stringify(layout));
+        assert.ok(layout.controlGap >= 0 && layout.controlGap <= 16, JSON.stringify(layout));
+      }
       await page.locator('#closeEmphasis').click();
       assert.equal(await page.locator('.emphasis-mark').count(), 80);
       if ([1440, 1024, 390, 320].includes(width))

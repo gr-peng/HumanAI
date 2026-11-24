@@ -183,7 +183,7 @@ test('API status has no secret; Origin, input, private files and missing config 
     assert.deepEqual(await (await fetch(base + '/api/rehearsal/emphasis/status')).json(), {
       configured: false,
       model: 'deepseek-flash',
-      promptVersion: 'script-emphasis-v2',
+      promptVersion: 'script-emphasis-v3',
     });
     const post = (body, origin = base) =>
       fetch(base + '/api/rehearsal/emphasis', {

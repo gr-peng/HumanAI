@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmphasisCoach } from '../../rehearsal/emphasis.mjs';
 const text = 'Today we bring clean water to every home.';
-const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v2' };
+const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v3' };
 const result = (version) => ({
   ...service,
   complete: true,
@@ -61,8 +61,14 @@ test('only script text and version are sent; repeated preparation reuses the com
   const complete = coach.result;
   coach.reset(text);
   await coach.request(fetcher);
-  assert.equal(calls, 2);
-  assert.equal(coach.result, complete);
+  assert.equal(calls, 3, 'reimport checks the service version but reuses matching suggestions');
+  assert.equal(coach.result.promptVersion, complete.promptVersion);
+  assert.equal(coach.result.suggestions[0].script.text, complete.suggestions[0].script.text);
+  assert.notEqual(
+    coach.result.scriptVersion,
+    complete.scriptVersion,
+    'old round snapshot stays separate',
+  );
   const report = coach.report();
   assert.equal(report.scope, 'script-only');
   for (const field of ['checks', 'summaries', 'alignmentEpoch', 'rule'])
@@ -154,6 +160,27 @@ test('cache is matched by full text, model and prompt version', async () => {
     return Response.json({ ...result(coach.version), promptVersion: 'new-version' });
   });
   assert.equal(posts, 1);
+});
+
+test('reimporting the completed current script refreshes an outdated prompt without changing the old report', async () => {
+  const coach = new EmphasisCoach();
+  coach.reset(text);
+  await coach.request(async (url) =>
+    Response.json(url.endsWith('/status') ? service : result(coach.version)),
+  );
+  const oldReport = coach.report();
+  coach.reset(text);
+  assert.equal(coach.result, null, 'old-version highlights wait for validation');
+  let posts = 0;
+  await coach.request(async (url) => {
+    if (url.endsWith('/status')) return Response.json({ ...service, promptVersion: 'next-prompt' });
+    posts++;
+    return Response.json({ ...result(coach.version), promptVersion: 'next-prompt' });
+  });
+  assert.equal(posts, 1);
+  assert.equal(coach.result.promptVersion, 'next-prompt');
+  assert.equal(oldReport.promptVersion, service.promptVersion);
+  assert.notEqual(oldReport.scriptVersion, coach.report().scriptVersion);
 });
 test('truncation and incomplete or mismatched versions never publish partial suggestions', async () => {
   for (const value of [

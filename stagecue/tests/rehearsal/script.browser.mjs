@@ -99,6 +99,10 @@ export async function runRehearsalScript(context, base) {
     await page.waitForFunction(
       () => document.querySelector('#scriptName').textContent === 'practice.docx',
     );
+    assert.equal(
+      await page.locator('#scriptImportStatus').textContent(),
+      '已提取正文和表格文字，请检查预览。',
+    );
     assert.equal(await page.locator('#emphasisSource').textContent(), original);
     await page.locator('#scriptFile').setInputFiles({
       name: 'unsupported.pdf',

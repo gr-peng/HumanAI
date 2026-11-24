@@ -5,11 +5,20 @@
 }
 .practice-workspace {
   grid-template-columns: clamp(180px, 14vw, 200px) minmax(0, 1fr) clamp(300px, 23vw, 320px);
-  grid-template-areas: 'coach live script' 'coach details settings';
+  grid-template-areas: 'coach practice script' 'coach practice settings';
   gap: 18px 16px;
 }
 .practice-workspace > .practice {
-  display: contents;
+  grid-area: practice;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.practice-live .transport {
+  margin-bottom: 0;
+}
+.practice-details .detection-panel {
+  margin-top: 0;
 }
 .practice-live {
   grid-area: live;
@@ -363,6 +372,9 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+  .practice-workspace > .practice {
+    display: contents;
+  }
   .practice-workspace .metrics .tiny-tag {
     display: none;
   }
@@ -490,6 +502,7 @@
 /* Only the original text scrolls; the adjacent card stays within that region. */
 .script-panel {
   padding: 18px;
+  background: #f2f5ef;
   overflow-wrap: anywhere;
 }
 #scriptControls {
@@ -530,7 +543,10 @@
   overflow-x: hidden;
   scrollbar-gutter: stable;
   overflow-anchor: none;
-  padding: 4px 8px 4px 2px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   white-space: pre-wrap;
   line-height: 1.75;
   font-size: 16px;
@@ -600,12 +616,7 @@
   cursor: pointer;
   flex-shrink: 0;
 }
-.voice-summary > summary {
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-@media (max-width: 959px) {
+@media (max-width: 1279px) {
   .emphasis-browser {
     height: 300px;
   }

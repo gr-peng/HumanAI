@@ -62,7 +62,7 @@
 
 语速决策另含evidenceState，区分fresh、waiting-new-words、recovered、expired、unavailable；recovered只表示新证据未达偏快条件，不表示整体表现正常。常规status继续使用waiting/displayed/muted/snoozed/unmet/unavailable。诊断保存证据状态；终态解释不覆盖其他仍有效的慢速候选。
 
-画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；重复间隔限制同一建议的新历史记录，不隐藏有效的持续提示，也不阻塞其他类型。计时提示每轮一次，显示 8 秒。练习报告的 `cues` 仍是去重后的已展示提醒记录，时间仍为会话秒数，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启表情提醒。
+画面、详情卡与诊断读取当前提示，暂停、延后和关闭目标统一生效。持续问题只产生一次历史事件；页面内部 `settings.cooldown` 固定为3秒，无调节控件，只限制同一建议的新历史记录，不定时重记持续问题，不隐藏有效的持续提示，也不阻塞其他类型。进入、持续、撤下、暂停、延后与反馈规则不受该间隔影响。计时提示每轮一次，显示 8 秒。练习报告的 `cues` 仍是去重后的已展示提醒记录，时间仍为会话秒数，不是当前提示清单或逐帧展示次数；当前状态沿用独立诊断导出。暂停提示不关闭关键点检测，语速的脸旁定位也不要求开启表情提醒。
 
 ## 实时英文流式识别
 
@@ -352,7 +352,8 @@ source = start + (t - outputStart) * (end - start) / (outputEnd - outputStart)
 - `GET /api/rehearsal/emphasis/status` 返回 `configured/model/promptVersion`，不返回密钥。`POST /api/rehearsal/emphasis` 仅接受 `{scriptVersion,text}`（正整数版本、不超过15000个UTF-16字符），校验本机 Origin；不接受实际转写或检测数据。官方 `deepseek-flash` 只收到完整讲稿段落与必要提示，无工具调用或自动重试。20秒超时，服务关闭／请求断开取消。
 - 结果为 `{scriptVersion,model,promptVersion,complete,paragraphs,suggestions,rejected,usage}`。段落与建议按原文排序；每个非空原文行作为段落，UTF-16位置不归一化。每段必须出现一次，包括空建议段。截断、缺段、重复段或非法JSON整批失败（`code: incomplete`）。无效引用及重叠建议拒收并累计 `rejected`；无建议不代表没有值得强调的位置。没有固定建议数量限制。
 - `suggestions[]` 包含 `id/scriptVersion/paragraphId/script:{start,end,text}/reason/delivery/methods`；服务端用精确引用及唯一上下文定位，不采信模型偏移。只由后端读取 `DEEPSEEK_API_KEY`，测试导入 `createServer` 不自动加载开发者 `.env`。
-- 讲稿与LLM状态由页面持有：导入有效文本立即请求，不依赖会话、麦克风或语调开关；相同当前稿的完成/进行中请求复用，上一份有效缓存以全文、model、promptVersion匹配。换稿、移除、离页取消并用版本和请求身份拒绝迟到结果。导入自身另有请求身份；失败或取消不覆盖旧稿，也不让旧错误覆盖新状态。
+- 提示版本 `script-emphasis-v3` 根据句段局部表达需要选择聚焦的词、短语或短句，不只选择全篇主旨；必要时可选择表达统一的句段，不合并各有作用的重音目标。理由须对应原文关系，delivery须点明重读词、变速范围或自然停顿位置，避免机械停顿或拆开紧密短语。这是生成指导，引用/完整性校验不保证建议的教学质量。
+- 讲稿与LLM状态由页面持有：导入有效文本立即请求，不依赖会话、麦克风或语调开关；相同当前稿的进行中请求复用。重新导入已完成同稿也先读取status，上一份有效缓存须与全文、model、promptVersion一致才复用，否则重新生成；开始/结束排练不请求，旧轮报告不改写。换稿、移除、离页取消并用版本和请求身份拒绝迟到结果。导入自身另有请求身份；失败或取消不覆盖旧稿，也不让旧错误覆盖新状态。
 - 预览严格使用原文UTF-16位置高亮，不创建独立建议列表。选择只影响一张就近、可关闭的非模态卡片；不自动滚动/抢焦点，不与ASR联动。卡片在原稿滚动区内，悬浮卡片在锚点离开可见区时收起；长理由在极小空间中就地展开，共用同一滚动区，滚动阅读时保留仍可见的卡片。
 - 不再提供重点实际声音核对：无checks、summaries、alignmentEpoch、附近证据或临时声学特征副本。ScriptGuide修订/时间映射及整体AcousticCoach独立保留。
 - `stagecue-session-v4` 的可选 `emphasis` 为 `{scope:"script-only",scriptVersion,status,message,model,promptVersion,complete,rejected,suggestions,limitations}`，没有讲稿时也可为null。每轮开始保存该稿的建议快照；请求在停止后仍可完成，仅同版本的该轮快照更新。换稿后的结果不得回填上一轮。缺少声音检查字段表示未提供该分析，不代表表现正常；旧本地导出文件不迁移。
