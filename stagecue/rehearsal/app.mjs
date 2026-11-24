@@ -1,4 +1,4 @@
-import { $, format, createRehearsalView } from './view.mjs';
+import { $, format, createRehearsalView, createEmphasisView } from './view.mjs';
 import { poseFeatures, paceExplanation } from './tracking.mjs';
 import { clamp } from '../shared/math.mjs';
 import { PoseInput, AudioInput, deviceError } from './sensors.mjs';
@@ -12,6 +12,7 @@ import {
   renderScriptReview,
 } from './transcript.mjs';
 import { createScriptInput } from './script-input.mjs';
+import { EmphasisCoach } from './emphasis.mjs';
 import {
   createRehearsalState,
   resetRehearsalState,
@@ -25,7 +26,27 @@ import { createDetectionView } from './detection-view.mjs';
 import { acousticEvidence, VOICE_CUE } from './acoustics.mjs';
 
 const session = createRehearsalState();
-const scriptInput = createScriptInput();
+const emphasis = new EmphasisCoach();
+const emphasisView = createEmphasisView();
+const scriptInput = createScriptInput({ onChange: prepareScript });
+function publishEmphasis() {
+  emphasisView.render(emphasis);
+  // A late response can update its own round, including after stop, but never another script.
+  if (session.emphasis?.scriptVersion === emphasis.version) session.emphasis = emphasis.report();
+}
+async function prepareScript({ text }) {
+  if (text !== emphasis.text) {
+    emphasis.cancel();
+    publishEmphasis();
+  }
+  emphasis.reset(text);
+  publishEmphasis();
+  const pending = emphasis.request();
+  publishEmphasis();
+  await pending;
+  publishEmphasis();
+}
+
 const transcriptRows = new Map();
 let confirmIssue = null,
   inspectedLiveIssue = null,
@@ -33,11 +54,6 @@ let confirmIssue = null,
   partialMarksEnabled = null,
   displayCaseHints = captionCaseHints(),
   displayWarningShown = false;
-const demoScript = `Hello everyone. Today I want to share a simple idea: good technology should help people feel more confident.
-Imagine you are preparing for a short presentation. You know your topic, but you sometimes speak too quickly or repeat a word.
-Our tool gives you gentle feedback while you practice. It shows live captions, highlights possible mistakes, and reminds you to stand naturally.
-After recording, you can review each suggestion and choose what to change. The goal is not a perfect performance. The goal is to help you express your own ideas clearly.
-Thank you for listening.`;
 function clearPartial() {
   if (session.partialSegment) {
     const resultId = session.partialSegment.resultId || `fallback-${session.partialSegment.start}`;
@@ -75,6 +91,10 @@ function updateScript(segment, final = false) {
   return snapshot;
 }
 function renderScriptStatus() {
+  $('scriptReviewTitle').textContent =
+    (session.phase === 'finished' ? '上一轮' : '本轮') +
+    '讲稿与实际转写核对' +
+    (session.scriptName ? ' · ' + session.scriptName : '');
   const latest = session.reference.snapshots().findLast((item) => item.transcriptText.trim());
   $('scriptAlignmentStatus').textContent = latest
     ? alignmentLabel(latest)
@@ -203,14 +223,14 @@ function settings() {
     minRate: Number($('minRate').value),
     maxRate: Number($('maxRate').value),
     duration: Number($('duration').value),
-    cooldown: Number($('cooldown').value),
+    cooldown: 3,
     pace: $('goalPace').checked,
     posture: $('goalPose').checked,
     timer: $('goalTime').checked,
     voice: $('goalVoice').checked,
     head: $('goalHead').checked,
     smile: $('goalSmile').checked,
-    hasScript: !!$('referenceScript').value.trim(),
+    hasScript: !!scriptInput.text.trim(),
     showDetection: $('showDetections').checked,
   };
 }
@@ -285,7 +305,6 @@ const localSpeech = new LocalSpeech({
       event = { ...event, displayText: captionDisplayText(event, displayCaseHints) };
     if (typeof event.displayWarning === 'string' && event.displayWarning && !displayWarningShown) {
       displayWarningShown = true;
-      $('speechServiceStatus').textContent = event.displayWarning;
       $('asrBadge').textContent = '字幕继续 · 大小写整理暂不可用';
       announce(event.displayWarning);
     }
@@ -296,7 +315,6 @@ const localSpeech = new LocalSpeech({
   },
   onStatus: (state, message) => {
     session.asrFailed = state === 'error';
-    $('speechServiceStatus').textContent = message;
     $('asrBadge').textContent = state === 'error' ? '英文字幕已暂停' : message;
     observe(
       session.diagnostics,
@@ -512,6 +530,10 @@ function setPhase(value) {
 
 async function start() {
   if (!['idle', 'finished'].includes(session.phase)) return;
+  if (scriptInput.text.length > 15000) {
+    announce('讲稿超过15000字符，原文已保留；请缩短后再开始，不会自动截取或发送。');
+    return;
+  }
   if (!$('useCamera').checked && !$('useMic').checked) {
     announce('至少选择摄像头或麦克风，再开始练习。');
     return;
@@ -524,13 +546,16 @@ async function start() {
   const epoch = ++session.generation;
   announce('');
   scriptInput.cancelImport();
-  resetRehearsalState(session, settings(), $('referenceScript').value);
+  resetRehearsalState(session, settings(), scriptInput.text, {
+    name: scriptInput.name,
+    emphasis: emphasis.report(),
+  });
   transcriptRows.clear();
   $('scriptReview').replaceChildren();
   $('scriptReviewPanel').hidden = true;
   $('issueDialog').close();
   confirmIssue = null;
-  displayCaseHints = captionCaseHints($('referenceScript').value);
+  displayCaseHints = captionCaseHints(scriptInput.text);
   displayWarningShown = false;
   clearPartial();
   session.committedEnd = 0;
@@ -547,6 +572,8 @@ async function start() {
   $('toggleCues').textContent = '暂停提醒';
   $('toggleCues').setAttribute('aria-pressed', 'false');
   setPhase('starting');
+  $('scriptReviewPanel').hidden = !session.reference.describe().text.trim();
+  $('scriptReviewPanel').open = true;
   // ASR has its own status/cancellation. Its preparation never gates capture
   // or turns a working microphone into a device error.
   if (session.localMode) localSpeech.prepare().catch(() => {});
@@ -619,6 +646,7 @@ async function stop(message = '') {
 }
 
 function finishReview() {
+  renderScriptStatus();
   status('camera', 'off', '已关闭');
   status('audio', 'off', '已关闭');
   view.renderReview();
@@ -870,7 +898,6 @@ for (const id of [
   'goalVoice',
   'goalHead',
   'goalSmile',
-  'cooldown',
   'duration',
 ])
   $(id).addEventListener('input', () => {
@@ -880,7 +907,6 @@ for (const id of [
       session.expressionState = { status: 'off' };
     }
     if (id === 'goalVoice') session.acoustics.reset();
-    $('cooldownLabel').textContent = `${$('cooldown').value} 秒`;
     recordSettings();
     render();
   });
@@ -923,6 +949,7 @@ document.addEventListener('visibilitychange', () => {
     stop('页面已进入后台，本轮已结束，摄像头和麦克风已关闭。');
 });
 addEventListener('pagehide', () => {
+  emphasis.cancel();
   scriptInput.cancelImport();
   session.generation++;
   face.stop();
@@ -930,6 +957,7 @@ addEventListener('pagehide', () => {
   audio.cancel();
   cancelLocalSpeech();
 });
+publishEmphasis();
 setInterval(render, 250);
 render();
 fetch('/api/status')
@@ -946,25 +974,21 @@ fetch('/api/status')
   })
   .catch(() => announce('无法连接本机服务，请重新启动 StageCue。'));
 
-$('loadDemoScript').onclick = () => {
-  scriptInput.setText(demoScript);
-  announce('讲稿已填入。可把 simple 读成 small，或说 I I want，观察稳定文字中的实时待核对候选。');
-};
 async function checkSpeechService() {
   if (!['idle', 'finished'].includes(session.phase)) return;
   try {
     const response = await fetch('/api/rehearsal/speech/status');
     const service = await response.json();
     if (!['idle', 'finished'].includes(session.phase)) return;
-    $('speechServiceStatus').textContent =
+    $('asrBadge').textContent =
       service.state === 'ready'
-        ? '本机英文字幕已就绪'
+        ? '增量字幕 · 临时结果可能修订'
         : service.state === 'error'
           ? `本机英文字幕不可用：${service.message}`
           : '正在加载本机英文字幕模型…';
     if (service.state === 'loading') setTimeout(checkSpeechService, 750);
   } catch {
-    $('speechServiceStatus').textContent = '无法连接本机英文字幕服务，请检查启动终端。';
+    $('asrBadge').textContent = '无法连接本机英文字幕服务，请检查启动终端。';
   }
 }
 checkSpeechService();

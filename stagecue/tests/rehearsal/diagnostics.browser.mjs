@@ -139,7 +139,8 @@ export async function runRehearsalDiagnostics(context, base, output) {
     await page.locator('#goalPose').uncheck();
     await page.locator('#goalHead').uncheck();
     await page.locator('#goalTime').uncheck();
-    assert.equal(await page.locator('#goalSmile').isChecked(), false);
+    assert.equal(await page.locator('#goalSmile').isChecked(), true);
+    await page.locator('#goalSmile').uncheck();
     await page.locator('#showDetections').check();
     await page.locator('#detectionDetails').evaluate((details) => {
       details.open = true;

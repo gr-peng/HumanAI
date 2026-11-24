@@ -239,7 +239,7 @@ export async function runRehearsalVoiceLayout(context, base, output) {
         assert.ok(rects.every((r) => r.x >= 0 && r.x + r.width <= width + 1));
         results.push({ width, withCamera, rects });
         await page
-          .locator('.practice')
+          .locator('.practice-live')
           .screenshot({ path: path.join(output, `voice-layout-${width}-${withCamera}.png`) });
       }
     }

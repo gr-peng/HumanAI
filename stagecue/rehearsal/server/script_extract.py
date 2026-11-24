@@ -23,7 +23,7 @@ def extract_docx(data):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
             if len(entries) > 1000 or sum(item.file_size for item in entries) > MAX_EXPANDED:
-                raise ValueError("DOCX 解压后内容过大，请另存为 TXT 或粘贴正文")
+                raise ValueError("DOCX 解压后内容过大，请另存为 TXT 或缩短正文后重新导入")
             documents = [item for item in entries if item.filename == "word/document.xml"]
             if len(documents) != 1:
                 raise ValueError("文件不是有效的 DOCX 文档，未找到唯一正文")
@@ -31,7 +31,7 @@ def extract_docx(data):
             if document.flag_bits & 1:
                 raise ValueError("暂不支持加密的 DOCX，请解除密码后重新选择")
             if document.file_size > MAX_XML:
-                raise ValueError("DOCX 正文过大，请另存为 TXT 或粘贴需要练习的部分")
+                raise ValueError("DOCX 正文过大，请另存为 TXT 或缩短正文后重新导入")
             xml = archive.read(document)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
         raise ValueError("无法读取 DOCX，请确认文件未损坏、未加密且不是旧版 DOC") from error
@@ -120,7 +120,7 @@ def extract_docx(data):
     if len(text.encode("utf-16-le")) // 2 > 15000:
         raise ValueError("讲稿不能超过 15000 个字符，请只导入需要练习的部分")
     if not text.strip():
-        raise ValueError("DOCX 没有可导入的正文文字；图片或扫描内容暂不支持，请粘贴文字")
+        raise ValueError("DOCX 没有可导入的正文文字；图片或扫描内容暂不支持，请改用含文字的 TXT 或 DOCX")
     return text
 
 

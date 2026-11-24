@@ -8,17 +8,17 @@ const problem = (message, status = 400) => Object.assign(new Error(message), { s
 
 export async function extractScript(data, format, options = {}) {
   if (!['txt', 'docx'].includes(format))
-    throw problem('只支持 TXT 和 DOCX；PDF、OCR 和旧版 DOC 暂不支持，请改选文件或粘贴文字');
+    throw problem('只支持 TXT 和 DOCX；PDF、OCR 和旧版 DOC 暂不支持，请改选文件或改用 UTF-8 TXT');
   if (data.length > maxBytes) throw problem('讲稿文件不能超过 2 MB', 413);
-  if (!data.length) throw problem('讲稿文件为空，请改选文件或粘贴文字');
+  if (!data.length) throw problem('讲稿文件为空，请改选文件或改用 UTF-8 TXT');
   let text;
   if (format === 'txt') {
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(data);
     } catch {
-      throw problem('TXT 需要使用 UTF-8 编码，请另存为 UTF-8 或粘贴文字');
+      throw problem('TXT 需要使用 UTF-8 编码，请另存为 UTF-8 后重新导入');
     }
-    if (text.includes('\0')) throw problem('TXT 含有二进制内容，请改选文本文件或粘贴文字');
+    if (text.includes('\0')) throw problem('TXT 含有二进制内容，请改选文本文件或改用 UTF-8 TXT');
   } else {
     text = await new Promise((resolve, reject) => {
       if (options.signal?.aborted) {
@@ -47,13 +47,13 @@ export async function extractScript(data, format, options = {}) {
       };
       const abort = () => finish(problem('讲稿导入已取消', 499));
       const timer = setTimeout(
-        () => finish(problem('DOCX 提取超时，请改用 TXT 或粘贴文字', 503)),
+        () => finish(problem('DOCX 提取超时，请另存为 UTF-8 TXT 后重新导入', 503)),
         10000,
       );
       timer.unref();
       options.signal?.addEventListener('abort', abort, { once: true });
       child.on('error', () =>
-        finish(problem('无法启动 DOCX 提取，请在 humanAI 环境运行服务或改用粘贴文字', 503)),
+        finish(problem('无法启动 DOCX 提取，请在 humanAI 环境运行服务或改用 UTF-8 TXT', 503)),
       );
       child.stdin.on('error', (error) => {
         if (error.code !== 'EPIPE') finish(problem('DOCX 提取连接中断', 503));
@@ -85,16 +85,11 @@ export async function extractScript(data, format, options = {}) {
   text = text.replace(/\r\n?/g, '\n');
   if (text.length > maxCharacters)
     throw problem('讲稿不能超过 15000 个字符，请只导入需要练习的部分', 413);
-  if (!text.trim()) throw problem('讲稿没有可导入的文字，请改选文件或粘贴文字');
+  if (!text.trim()) throw problem('讲稿没有可导入的文字，请改选文件或改用 UTF-8 TXT');
   return {
     text,
     format,
-    warnings:
-      format === 'docx'
-        ? [
-            '仅导入正文与表格文字；图片、页眉页脚、批注和格式不保留。修订保留插入文字，忽略删除文字。请检查预览。',
-          ]
-        : [],
+    warnings: format === 'docx' ? ['已提取正文和表格文字，请检查预览。'] : [],
   };
 }
 
@@ -128,7 +123,7 @@ export function createScriptImportApi(headers = {}, options = {}) {
       if (active.size >= 2) throw problem('讲稿正在导入，请稍后重试', 429);
       const format = url.searchParams.get('format');
       if (!['txt', 'docx'].includes(format))
-        throw problem('只支持 TXT 和 DOCX；PDF、OCR 和旧版 DOC 暂不支持，请改选文件或粘贴文字');
+        throw problem('只支持 TXT 和 DOCX；PDF、OCR 和旧版 DOC 暂不支持，请改选文件或改用 UTF-8 TXT');
       if (Number(req.headers['content-length']) > maxBytes)
         throw problem('讲稿文件不能超过 2 MB', 413);
       active.add(controller);

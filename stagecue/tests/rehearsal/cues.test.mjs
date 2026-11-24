@@ -434,3 +434,49 @@ test('raw silence also vetoes first display of a slow cue while its candidate is
     'already displayed advice keeps the existing brief-pause behavior',
   );
 });
+
+test('three-second repeat recording changes history only, with no periodic records during a continuing cue', () => {
+  const policies = [new CuePolicy(), new CuePolicy()],
+    histories = [[], []];
+  const tick = (now, present = true, enabled = true) => {
+    const views = policies.map((policy, i) => {
+      const events = update(policy, now, {
+        settings: { ...settings, pace: false, cooldown: i === 0 ? 3 : 20 },
+        enabled,
+        extraCandidates: present ? [head] : [],
+      });
+      histories[i].push(...events.map((event) => event.time));
+      return { active: policy.active, decisions: policy.decisions };
+    });
+    assert.deepEqual(views[0], views[1], 'record interval must not change display decisions');
+  };
+  tick(0);
+  tick(1);
+  tick(2, false);
+  tick(2.999);
+  assert.deepEqual(
+    histories,
+    [[0], [0]],
+    'less than three seconds suppresses only the repeated record',
+  );
+  tick(2.9995, false);
+  tick(3);
+  tick(6);
+  assert.deepEqual(
+    histories,
+    [[0, 3], [0]],
+    'three seconds admits a new episode, not a periodic record',
+  );
+  tick(7, true, false);
+  tick(7.5);
+  for (const policy of policies) policy.snooze(8);
+  tick(8);
+  tick(37.99);
+  tick(38);
+  tick(39, false);
+  tick(40);
+  assert.deepEqual(histories, [
+    [0, 3, 40],
+    [0, 40],
+  ]);
+});

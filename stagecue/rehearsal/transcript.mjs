@@ -88,14 +88,7 @@ export function scriptAudioLabel(audio) {
 export function renderScriptReview(element, guide, issues, onSelect) {
   element.replaceChildren();
   const description = guide.describe();
-  const source = document.createElement('details'),
-    sourceTitle = document.createElement('summary'),
-    sourceText = document.createElement('pre');
-  sourceTitle.textContent = '本轮完整讲稿';
-  sourceText.textContent = description.text;
-  sourceText.className = 'script-source';
-  source.append(sourceTitle, sourceText);
-  element.append(source);
+  // Comparison snippets always come from this round, even if a new file is prepared.
   const snapshots = guide.snapshots().filter((snapshot) => snapshot.transcriptText.trim());
   if (!snapshots.length) {
     const empty = document.createElement('p');

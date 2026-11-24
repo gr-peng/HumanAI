@@ -19,7 +19,7 @@
       <div class="header-end">
         <a class="text-button" href="/repair.html">一遍过录制 ↗</a
         ><span class="local-pill"
-          ><span class="dot"></span><span id="livePrivacyBadge">本机处理</span></span
+          ><span class="dot"></span><span id="livePrivacyBadge">音视频本机处理</span></span
         ><button id="help" class="text-button">使用说明 <span aria-hidden="true">↗</span></button>
       </div>
     </header>
@@ -32,7 +32,9 @@
         <div>
           <p class="eyebrow">01 / LIVE REHEARSAL</p>
           <h1>上台之前，<span>先找到表达的节奏。</span></h1>
-          <p class="intro">画面内查看语速与姿态提示，左侧核对依据，字幕核对疑似口误。</p>
+          <p class="intro">
+            开始排练后，画面会给出小提示；声音建议区可查看原因，字幕红字请在练习后核对。
+          </p>
         </div>
         <div class="session-state">
           <span id="stateDot" class="dot"></span><span id="sessionState">准备开始</span>
@@ -41,9 +43,9 @@
       <div id="notice" class="notice" role="status" hidden></div>
       <div class="workspace practice-workspace">
         <aside id="audioCoach" class="audio-coach" aria-label="声音建议">
-          <section class="panel voice-summary">
+          <section class="panel" aria-labelledby="voiceHeading">
+            <h2 id="voiceHeading">声音建议</h2>
             <p class="eyebrow">LISTEN TO YOUR DELIVERY</p>
-            <h2>声音建议</h2>
             <div class="coach-channel">
               <span>PACE · 语速</span><strong id="paceAdvice">等待语音</strong>
               <p id="paceEvidence">对照你设置的语速范围。</p>
@@ -73,154 +75,201 @@
           </section>
         </aside>
         <section class="practice" aria-label="演讲练习">
-          <div class="stage">
-            <div class="stage-top">
-              <span class="stage-label"
-                ><span id="liveDot" class="dot"></span><span id="stageLabel">练习空间</span></span
-              ><span id="elapsed" class="clock">00:00</span>
-            </div>
-            <div class="video-wrap">
-              <video id="cameraVideo" autoplay muted playsinline aria-label="镜像摄像头预览"></video
-              ><canvas id="skeleton" aria-hidden="true"></canvas>
-            </div>
-            <div class="stage-overlay" aria-hidden="true">
-              <div id="headCue" class="body-cue" hidden>↔ 头部回到自然位置</div>
-              <div id="faceCues" class="face-cues" hidden>
-                <div id="paceCue" class="body-cue pace-cue" hidden></div>
-                <div id="smileCue" class="body-cue" hidden>试着让表情更生动一点 💡</div>
-                <div id="toneCue" class="body-cue" hidden>试着让声音更有起伏 🎶</div>
+          <div class="practice-live">
+            <div class="stage">
+              <div class="stage-top">
+                <span class="stage-label"
+                  ><span id="liveDot" class="dot"></span><span id="stageLabel">练习空间</span></span
+                ><span id="elapsed" class="clock">00:00</span>
               </div>
-              <svg id="idealPose" class="ideal-pose" viewBox="0 0 110 170" hidden>
-                <circle cx="55" cy="23" r="13" />
-                <path d="M55 37v65M23 60h64M23 60l-8 40M87 60l8 40M55 102l-25 54M55 102l25 54" />
-              </svg>
-            </div>
-            <div id="liveCaption" class="live-caption" hidden aria-label="当前字幕">
-              <div id="liveCaptionText" class="live-caption-text"></div>
-            </div>
-            <div id="cameraEmpty" class="camera-empty">
-              <div class="frame-icon" aria-hidden="true">
-                <svg viewBox="0 0 90 90">
-                  <path d="M24 10H10v14M66 10h14v14M10 66v14h14M80 66v14H66" />
-                  <circle cx="45" cy="34" r="10" />
-                  <path d="M25 68c0-22 40-22 40 0" />
+              <div class="video-wrap">
+                <video
+                  id="cameraVideo"
+                  autoplay
+                  muted
+                  playsinline
+                  aria-label="镜像摄像头预览"
+                ></video
+                ><canvas id="skeleton" aria-hidden="true"></canvas>
+              </div>
+              <div class="stage-overlay" aria-hidden="true">
+                <div id="headCue" class="body-cue" hidden>↔ 头部回到自然位置</div>
+                <div id="faceCues" class="face-cues" hidden>
+                  <div id="paceCue" class="body-cue pace-cue" hidden></div>
+                  <div id="smileCue" class="body-cue" hidden>试着让表情更生动一点 💡</div>
+                  <div id="toneCue" class="body-cue" hidden>试着让声音更有起伏 🎶</div>
+                </div>
+                <svg id="idealPose" class="ideal-pose" viewBox="0 0 110 170" hidden>
+                  <circle cx="55" cy="23" r="13" />
+                  <path d="M55 37v65M23 60h64M23 60l-8 40M87 60l8 40M55 102l-25 54M55 102l25 54" />
                 </svg>
               </div>
-              <h2 id="emptyTitle">给自己一次从容的排练</h2>
-              <p id="emptyText">
-                开启摄像头与麦克风，开始你的第一轮练习。<br />画面与声音不会上传，也不会自动保存。
-              </p>
-            </div>
-            <div class="stage-bottom">
-              <span id="framing">保持肩部入镜 · 光线充足</span
-              ><button id="recalibrate" class="glass-button" disabled>重新校准姿态</button>
-            </div>
-          </div>
-          <div id="cueDock" class="cue-dock" hidden aria-hidden="true"></div>
-          <div id="captionDock" class="caption-dock" hidden></div>
-          <p class="overlay-legend">
-            Slow down ↓ 放慢 · Speed up ↑ 加快 · 💡 表情变化 · 🎶 声音变化 ·
-            黄色火柴人提示回到自然站姿。不同类型可同时显示。
-          </p>
-          <div class="transport">
-            <div class="transport-status">
-              <span id="micLamp" class="dot"></span><span id="captureLabel">设备尚未开启</span>
-              <div id="levelBars" class="level-bars" aria-label="麦克风电平">
-                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              <div id="liveCaption" class="live-caption" hidden aria-label="当前字幕">
+                <div id="liveCaptionText" class="live-caption-text"></div>
+              </div>
+              <div id="cameraEmpty" class="camera-empty">
+                <div class="frame-icon" aria-hidden="true">
+                  <svg viewBox="0 0 90 90">
+                    <path d="M24 10H10v14M66 10h14v14M10 66v14h14M80 66v14H66" />
+                    <circle cx="45" cy="34" r="10" />
+                    <path d="M25 68c0-22 40-22 40 0" />
+                  </svg>
+                </div>
+                <h2 id="emptyTitle">给自己一次从容的排练</h2>
+                <p id="emptyText">
+                  开启摄像头与麦克风，开始你的第一轮练习。<br />画面与声音不会上传，也不会自动保存。
+                </p>
+              </div>
+              <div class="stage-bottom">
+                <span id="framing">保持肩部入镜 · 光线充足</span
+                ><button id="recalibrate" class="glass-button" disabled>重新校准姿态</button>
               </div>
             </div>
-            <button id="start" class="primary"><span aria-hidden="true">▶</span> 开始练习</button
-            ><button id="stop" class="stop-button" hidden>■ 结束练习</button>
+            <div id="cueDock" class="cue-dock" hidden aria-hidden="true"></div>
+            <div id="captionDock" class="caption-dock" hidden></div>
+            <p class="overlay-legend">
+              Slow down ↓ 放慢 · Speed up ↑ 加快 · 💡 表情变化 · 🎶 声音变化 ·
+              黄色火柴人提示回到自然站姿。不同类型可同时显示。
+            </p>
+            <div class="transport">
+              <div class="transport-status">
+                <span id="micLamp" class="dot"></span><span id="captureLabel">设备尚未开启</span>
+                <div id="levelBars" class="level-bars" aria-label="麦克风电平">
+                  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                  ><i></i>
+                </div>
+              </div>
+              <button id="start" class="primary"><span aria-hidden="true">▶</span> 开始练习</button
+              ><button id="stop" class="stop-button" hidden>■ 结束练习</button>
+            </div>
           </div>
-          <section class="detection-panel panel" aria-label="检测状态">
-            <label class="detection-toggle" for="showDetections">
-              <input id="showDetections" type="checkbox" />
-              <span>显示身体与面部关键点</span>
+          <div class="practice-details">
+            <section class="detection-panel panel" aria-label="检测状态">
+              <label class="detection-toggle" for="showDetections">
+                <input id="showDetections" type="checkbox" />
+                <span>显示身体与面部关键点</span>
+              </label>
+              <p class="small-muted">绿色为身体，蓝色为面部；暂停提醒后仍可查看。</p>
+              <details id="detectionDetails">
+                <summary>查看检测结果 · <span id="detectionSummary">状态概览</span></summary>
+                <p id="detectionFailure" class="detection-failure" hidden></p>
+                <div id="detectionRows" class="detection-rows"></div>
+                <button id="exportDiagnostics" type="button" class="secondary" disabled>
+                  导出诊断记录 ↓
+                </button>
+                <p class="small-muted">诊断记录不含音视频、关键点坐标或字幕。</p>
+              </details>
+            </section>
+            <div class="metrics">
+              <article class="metric">
+                <div class="metric-top">
+                  <span>语速估计</span><span class="tiny-tag">8 秒窗口 · 含停顿</span>
+                </div>
+                <div class="metric-value">
+                  <strong id="rate">—</strong><span id="rateUnit">词 / 分钟</span>
+                </div>
+                <div class="rate-track">
+                  <div id="targetZone"></div>
+                  <i id="rateMarker" hidden></i>
+                </div>
+                <p id="rateDetail">等待稳定英文单词</p>
+                <p id="rateTrend">30秒趋势：等待稳定英文单词</p>
+              </article>
+              <article class="metric">
+                <div class="metric-top">
+                  <span>身体状态</span><span class="tiny-tag">相对个人基线</span>
+                </div>
+                <div class="metric-value">
+                  <strong id="poseValue" class="word-value">未检测</strong>
+                </div>
+                <div class="calibration-track"><i id="calibrationFill"></i></div>
+                <p id="poseDetail">开始后自然站立或坐好 3 秒</p>
+              </article>
+              <article class="metric">
+                <div class="metric-top">
+                  <span>练习进度</span><span id="durationTag" class="tiny-tag">5 分钟</span>
+                </div>
+                <div class="metric-value">
+                  <strong id="remaining">05:00</strong><span>剩余</span>
+                </div>
+                <div class="time-track"><i id="timeFill"></i></div>
+                <p id="timeDetail">按自己的节奏开始</p>
+              </article>
+            </div>
+            <section id="review" class="review" hidden>
+              <div class="section-top">
+                <div>
+                  <p class="eyebrow">ONE STEP FORWARD</p>
+                  <h2>这一轮，留下一点进步。</h2>
+                </div>
+                <button id="export" class="secondary">导出练习记录 ↓</button>
+              </div>
+              <div id="reviewStats" class="review-stats"></div>
+              <figure id="reviewTrend" hidden>
+                <svg viewBox="0 0 600 124" role="img" aria-labelledby="reviewTrendLabel">
+                  <path d="M8 12 V112 H592" fill="none" stroke="#b5c5ae" />
+                  <path id="reviewTrendLine" fill="none" stroke="#527331" stroke-width="2" />
+                </svg>
+                <figcaption id="reviewTrendLabel"></figcaption>
+              </figure>
+              <p id="reviewNote"></p>
+            </section>
+            <section class="transcript-panel">
+              <div class="section-top">
+                <h2>实时字幕 <span class="section-sub">实际转写 · 分级候选</span></h2>
+                <span id="asrBadge" class="small-muted">增量字幕 · 临时结果可能修订</span>
+              </div>
+              <p id="transcriptEmpty" class="empty-copy">
+                开始说话后，识别到的文字会出现在这里。转写可能有误，语速是基于转写的估计。
+              </p>
+              <div id="transcript" class="transcript" aria-live="off"></div>
+              <p id="issueHint" class="issue-hint">
+                红字为待核对候选，不等于口误；讲稿差异与重复／犹豫统一标红，随识别修订更新。普通下划线仅表示识别稳定前缀，未稳定尾部暂不标记。结束后可选反馈。
+              </p>
+              <p id="scriptAlignmentStatus" class="small-muted" aria-live="polite">未使用讲稿</p>
+              <details id="scriptReviewPanel" hidden>
+                <summary id="scriptReviewTitle">讲稿与实际转写核对</summary>
+                <p class="small-muted">
+                  词面差异可能来自改述或识别错误。时间只显示识别器实际提供的信息；本记录不含录音。
+                </p>
+                <div id="scriptReview"></div>
+              </details>
+            </section>
+          </div>
+        </section>
+        <section class="script-panel panel" aria-label="讲稿预览与表达建议">
+          <h2>讲稿</h2>
+          <fieldset id="scriptControls">
+            <legend class="sr-only">讲稿文件</legend>
+            <label class="script-file" for="scriptFile"
+              >导入 TXT / DOCX（可选）
+              <input id="scriptFile" type="file" accept=".txt,.docx" />
             </label>
-            <p class="small-muted">绿色为身体，蓝色为面部；暂停提醒后仍可查看。</p>
-            <details id="detectionDetails">
-              <summary>查看检测结果 · <span id="detectionSummary">状态概览</span></summary>
-              <p id="detectionFailure" class="detection-failure" hidden></p>
-              <div id="detectionRows" class="detection-rows"></div>
-              <button id="exportDiagnostics" type="button" class="secondary" disabled>
-                导出诊断记录 ↓
-              </button>
-              <p class="small-muted">诊断记录不含音视频、关键点坐标或字幕。</p>
-            </details>
-          </section>
-          <div class="metrics">
-            <article class="metric">
-              <div class="metric-top">
-                <span>语速估计</span><span class="tiny-tag">8 秒窗口 · 含停顿</span>
-              </div>
-              <div class="metric-value">
-                <strong id="rate">—</strong><span id="rateUnit">词 / 分钟</span>
-              </div>
-              <div class="rate-track">
-                <div id="targetZone"></div>
-                <i id="rateMarker" hidden></i>
-              </div>
-              <p id="rateDetail">等待稳定英文单词</p>
-              <p id="rateTrend">30秒趋势：等待稳定英文单词</p>
-            </article>
-            <article class="metric">
-              <div class="metric-top">
-                <span>身体状态</span><span class="tiny-tag">相对个人基线</span>
-              </div>
-              <div class="metric-value">
-                <strong id="poseValue" class="word-value">未检测</strong>
-              </div>
-              <div class="calibration-track"><i id="calibrationFill"></i></div>
-              <p id="poseDetail">开始后自然站立或坐好 3 秒</p>
-            </article>
-            <article class="metric">
-              <div class="metric-top">
-                <span>练习进度</span><span id="durationTag" class="tiny-tag">5 分钟</span>
-              </div>
-              <div class="metric-value"><strong id="remaining">05:00</strong><span>剩余</span></div>
-              <div class="time-track"><i id="timeFill"></i></div>
-              <p id="timeDetail">按自己的节奏开始</p>
-            </article>
+            <div class="script-name-row">
+              <span id="scriptName">未导入讲稿</span
+              ><button id="removeScript" type="button" class="text-button" hidden>移除</button>
+            </div>
+          </fieldset>
+          <p id="scriptLocked" class="small-muted" hidden>结束练习后可更换讲稿。</p>
+          <p id="scriptImportStatus" class="small-muted" role="status"></p>
+          <p id="emphasisStatus" class="small-muted" role="status"></p>
+          <div class="script-preview">
+            <div
+              id="emphasisSource"
+              class="emphasis-browser"
+              role="region"
+              aria-label="只读完整讲稿，可滚动浏览"
+              tabindex="0"
+            ></div>
+            <span id="emphasisCard" class="emphasis-card" role="note" aria-label="表达建议" hidden>
+              <span class="emphasis-card-top"
+                ><strong id="emphasisQuote"></strong
+                ><button id="closeEmphasis" type="button" aria-label="关闭表达建议">×</button></span
+              >
+              <span id="emphasisAdvice"></span>
+            </span>
           </div>
-          <section id="review" class="review" hidden>
-            <div class="section-top">
-              <div>
-                <p class="eyebrow">ONE STEP FORWARD</p>
-                <h2>这一轮，留下一点进步。</h2>
-              </div>
-              <button id="export" class="secondary">导出练习记录 ↓</button>
-            </div>
-            <div id="reviewStats" class="review-stats"></div>
-            <figure id="reviewTrend" hidden>
-              <svg viewBox="0 0 600 124" role="img" aria-labelledby="reviewTrendLabel">
-                <path d="M8 12 V112 H592" fill="none" stroke="#b5c5ae" />
-                <path id="reviewTrendLine" fill="none" stroke="#527331" stroke-width="2" />
-              </svg>
-              <figcaption id="reviewTrendLabel"></figcaption>
-            </figure>
-            <p id="reviewNote"></p>
-          </section>
-          <section class="transcript-panel">
-            <div class="section-top">
-              <h2>实时字幕 <span class="section-sub">实际转写 · 分级候选</span></h2>
-              <span id="asrBadge" class="small-muted">增量字幕 · 临时结果可能修订</span>
-            </div>
-            <p id="transcriptEmpty" class="empty-copy">
-              开始说话后，识别到的文字会出现在这里。转写可能有误，语速是基于转写的估计。
-            </p>
-            <div id="transcript" class="transcript" aria-live="off"></div>
-            <p id="issueHint" class="issue-hint">
-              红字为待核对候选，不等于口误；讲稿差异与重复／犹豫统一标红，随识别修订更新。普通下划线仅表示识别稳定前缀，未稳定尾部暂不标记。结束后可选反馈。
-            </p>
-            <p id="scriptAlignmentStatus" class="small-muted" aria-live="polite">未使用讲稿</p>
-            <details id="scriptReviewPanel" hidden>
-              <summary>讲稿与实际转写核对</summary>
-              <p class="small-muted">
-                词面差异可能来自改述或识别错误。时间只显示识别器实际提供的信息；本记录不含录音。
-              </p>
-              <div id="scriptReview"></div>
-            </details>
-          </section>
+          <p class="small-muted">琥珀色查看重弱读，句尾标签查看语调与节奏；建议可选。</p>
         </section>
         <aside class="sidebar">
           <section class="settings panel">
@@ -231,10 +280,6 @@
             <p class="small-muted">按你的目标提醒，随时可以调整。</p>
             <fieldset id="sessionSettings">
               <legend class="sr-only">设备与练习设置</legend>
-              <p id="captionSetting" class="small-muted">英文演讲 · 本机英文流式字幕</p>
-              <p id="speechServiceStatus" class="status-detail" role="status">
-                正在检查本机英文字幕服务…
-              </p>
               <div class="field-row">
                 <label for="duration">计划时长</label
                 ><select id="duration">
@@ -248,21 +293,6 @@
                 <label><input id="useCamera" type="checkbox" checked /> 摄像头</label
                 ><label><input id="useMic" type="checkbox" checked /> 麦克风</label>
               </div>
-              <label class="script-field" for="referenceScript"
-                >可选讲稿<textarea
-                  id="referenceScript"
-                  maxlength="15000"
-                  placeholder="粘贴英文讲稿，或导入后在此检查、修改。留空可脱稿练习。"
-                ></textarea>
-              </label>
-              <label class="script-file" for="scriptFile"
-                >导入 TXT / DOCX（可选）
-                <input id="scriptFile" type="file" accept=".txt,.docx" />
-              </label>
-              <p id="scriptImportStatus" class="small-muted" role="status"></p>
-              <button id="loadDemoScript" type="button" class="text-button">
-                填入一分钟英文讲稿
-              </button>
             </fieldset>
             <div class="goal">
               <label class="switch-label"
@@ -314,9 +344,9 @@
                 ><span
                   ><strong>表情变化提醒</strong
                   ><small>画面可靠时观察表情，停顿或静音也有效</small></span
-                ><input id="goalSmile" type="checkbox" role="switch"
+                ><input id="goalSmile" type="checkbox" role="switch" checked
               /></label>
-              <p id="faceStatus" class="capability-note">表情提醒未开启</p>
+              <p id="faceStatus" class="capability-note">等待可靠画面</p>
             </div>
             <div class="goal">
               <label class="switch-label"
@@ -324,20 +354,6 @@
                 ><input id="goalTime" type="checkbox" role="switch" checked
               /></label>
             </div>
-            <label class="cooldown-label" for="cooldown"
-              >重复提醒记录间隔 <output id="cooldownLabel">20 秒</output></label
-            ><input
-              id="cooldown"
-              class="slider"
-              type="range"
-              min="10"
-              max="60"
-              step="5"
-              value="20"
-            />
-            <p class="settings-note">
-              画面提示可同时出现；问题持续时保持显示，间隔只限制重复记录。
-            </p>
           </section>
 
           <section class="device-panel panel">

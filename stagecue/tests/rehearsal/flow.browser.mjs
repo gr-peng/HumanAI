@@ -36,7 +36,13 @@ export async function runRehearsalFlow(context, base, output) {
         .count(),
       0,
     );
-    assert.match(await page.locator('#sessionSettings').textContent(), /英文.*本机英文流式字幕/);
+    assert.equal(
+      await page
+        .locator('#captionSetting, #speechServiceStatus, #referenceScript, #loadDemoScript')
+        .count(),
+      0,
+    );
+    assert.equal(await page.locator('#goalSmile').isChecked(), true);
     assert.equal(await page.locator('#duration option').count(), 4);
     await page.locator('#duration').selectOption('2');
     await page.clock.runFor(250);

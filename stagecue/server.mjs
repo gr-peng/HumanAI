@@ -7,6 +7,7 @@ import { resolvePublicFile } from './server/static.mjs';
 import { createRepairApi } from './recording/server/api.mjs';
 import { createSpeechApi } from './rehearsal/server/speech.mjs';
 import { createScriptImportApi } from './rehearsal/server/script-import.mjs';
+import { createEmphasisApi } from './rehearsal/server/emphasis.mjs';
 export const root = appRoot;
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -30,10 +31,11 @@ const headers = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
-export function createServer() {
+export function createServer(options = {}) {
   const repair = createRepairApi(headers);
   const speech = createSpeechApi(headers);
   const scriptImport = createScriptImportApi(headers);
+  const emphasis = createEmphasisApi(headers, options.emphasis);
   const server = http.createServer(async (req, res) => {
     let name;
     try {
@@ -50,6 +52,7 @@ export function createServer() {
     const url = new URL(req.url, 'http://localhost');
     if (await speech(req, res, url)) return;
     if (await scriptImport(req, res, url)) return;
+    if (await emphasis(req, res, url)) return;
     if (await repair(req, res, url)) return;
     if (!['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(405, headers).end();
@@ -115,10 +118,17 @@ export function createServer() {
   server.on('close', repair.close);
   server.on('close', () => speech.close());
   server.on('close', () => scriptImport.close());
+  server.on('close', () => emphasis.close());
   server.warmupSpeech = speech.warmup;
   return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Importing createServer in tests never reads the developer's private configuration.
+  try {
+    process.loadEnvFile(new URL('../.env', import.meta.url));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('无法读取根目录 .env，请检查本机配置。');
+  }
   const port = Number(process.env.STAGECUE_PORT || 8793),
     server = createServer();
   server.listen(port, '127.0.0.1', () => {

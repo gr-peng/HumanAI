@@ -98,6 +98,8 @@ test('session v4 export identifies supported pace intervals while preserving fin
     'captions',
     'script',
     'scriptAlignments',
+    'emphasis',
+    'voiceAnalysis',
     'cues',
     'issues',
     'metrics',

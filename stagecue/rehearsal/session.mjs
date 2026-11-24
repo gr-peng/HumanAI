@@ -31,6 +31,8 @@ export function createRehearsalState() {
     head: new HeadCoach(),
     headState: null,
     reference: new ScriptGuide(),
+    emphasis: null,
+    scriptName: '',
     issues: [],
     liveIssues: [],
     acoustics: new AcousticCoach(),
@@ -50,7 +52,7 @@ export function createRehearsalState() {
 }
 
 // Preserve the original per-round reset list: device lifecycle is coordinated by app.mjs.
-export function resetRehearsalState(session, settings, script) {
+export function resetRehearsalState(session, settings, script, prepared = {}) {
   session.startTime = null;
   session.endTime = 0;
   session.startedAt = null;
@@ -73,6 +75,8 @@ export function resetRehearsalState(session, settings, script) {
   session.acoustics = new AcousticCoach();
   session.acousticState = { status: 'off', remind: false };
   session.reference = new ScriptGuide(script, settings.language);
+  session.emphasis = prepared.emphasis || null;
+  session.scriptName = prepared.name || '';
   session.faceFailed = false;
   session.lastPoints = null;
   session.faceState = { status: 'off' };
@@ -102,8 +106,10 @@ export function sessionReport(session) {
     settings: session.settingsHistory,
     segments: session.pace.segments,
     captions: [...session.captionResults.values()],
-    script: session.reference.describe(),
+    script: { ...session.reference.describe(), name: session.scriptName },
     scriptAlignments: session.reference.snapshots(),
+    emphasis: session.emphasis,
+    voiceAnalysis: { rule: 'voice-variation-v2', evidenceRetentionSeconds: 120 },
     cues: session.cues,
     issues: session.issues,
     metrics: session.metricHistory,
