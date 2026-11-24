@@ -178,7 +178,8 @@ export async function runRehearsalLocalSpeech(context, base) {
       await page.locator('#captionProvider, #language, #onlineSpeechConsent').count(),
       0,
     );
-    assert.match(await page.locator('#sessionSettings').textContent(), /英文.*本机英文流式字幕/);
+    assert.equal(await page.locator('#captionSetting, #speechServiceStatus').count(), 0);
+    assert.match(await page.locator('#asrBadge').textContent(), /增量字幕/);
     await page.evaluate(async () => {
       const { AudioInput } = await import('/rehearsal/sensors.mjs');
       const start = AudioInput.prototype.start;
@@ -241,7 +242,16 @@ export async function runRehearsalLocalSpeech(context, base) {
     assert.equal(report.captions[0].end, starts[0].audioOrigin + 0.8);
 
     mode = 'casing';
-    await page.locator('#referenceScript').fill("I will discuss DeepMind's work and OpenAI.");
+    await page
+      .locator('#scriptFile')
+      .setInputFiles({
+        name: 'script.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from("I will discuss DeepMind's work and OpenAI."),
+      });
+    await page.waitForFunction(
+      () => document.getElementById('scriptName').textContent === 'script.txt',
+    );
     await page.locator('#start').click();
     await active();
     await feed();
@@ -363,15 +373,15 @@ export async function runRehearsalLocalSpeech(context, base) {
     mode = 'service-loading';
     await page.locator('#start').click();
     await page.waitForFunction(() =>
-      document.querySelector('#speechServiceStatus').textContent.includes('正在准备'),
+      document.querySelector('#asrBadge').textContent.includes('正在准备'),
     );
     assert.equal(await page.locator('#captionProvider, #language').count(), 0);
     mode = 'fresh';
     await active();
     await page.waitForFunction(() =>
-      document.querySelector('#speechServiceStatus').textContent.includes('已就绪'),
+      document.querySelector('#asrBadge').textContent.includes('已就绪'),
     );
-    assert.match(await page.locator('#speechServiceStatus').textContent(), /已就绪/);
+    assert.match(await page.locator('#asrBadge').textContent(), /已就绪/);
     await page.locator('#stop').click();
     await finished();
 
@@ -412,7 +422,7 @@ export async function runRehearsalLocalSpeech(context, base) {
     const state = JSON.stringify(
       await page.evaluate(() =>
         Object.fromEntries(
-          ['sessionState', 'notice', 'audioStatus', 'speechServiceStatus'].map((id) => [
+          ['sessionState', 'notice', 'audioStatus', 'asrBadge'].map((id) => [
             id,
             document.getElementById(id)?.textContent,
           ]),

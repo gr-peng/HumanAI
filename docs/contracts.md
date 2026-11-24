@@ -126,7 +126,7 @@
 
 讲稿处理仅由 `rehearsal` 持有，不改变共享计词、识别器原文或录后接口。`POST /api/rehearsal/script/import?format=txt|docx` 接收最多2 MB原始文件字节，要求请求Origin与本机服务一致，返回 `{text,format,warnings}`。TXT必须为UTF-8；DOCX由已有Python标准库提取正文和表格，保留插入修订、排除删除修订，不解析图片/OCR、页眉页脚和批注。提取结果最多15000个UTF-16 code units；失败返回明确错误且前端保留旧讲稿。文件不落盘；取消请求或关闭服务会停止提取子进程。
 
-本轮 `script` 保存用户检查、编辑后的 `{text,scope,tokens}`，统一比较完整讲稿，无模式或选段逻辑。`scope={start:0,end:text.length}` 仅保留全文范围元数据；不再导出 `mode`。原文以编辑后的文本为准，不是DOCX内部XML的字节偏移。比较词保留原文UTF-16位置；大小写、标点、直/弯撇号、带点缩写及明确的0–99英文数词可规范化，其他数词读法和语义等价不作推断。编辑或新一轮会重建词位置；对齐结果不进入语速计词。导入成功的页面状态仅为“已读取 文件名”，接口的提取警告和输入校验保留。
+本轮 `script` 保存开始时采用的 `{text,name,scope,tokens}`，统一比较完整讲稿，无编辑、模式或选段逻辑。name仅供本机显示/导出，不发送给LLM。scope={start:0,end:text.length}；不导出mode。原文位置以提取后的UTF-16正文为准，不是DOCX XML字节偏移。大小写、标点、直/弯撇号、带点缩写及明确的0–99英文数词可规范化，其他读法和语义等价不推断。每轮重建词位置；对齐结果不进入语速计词。导入成功显示文件名、提取警告和只读原稿；失败保留旧稿。练中禁止更换/移除，浏览仍可用。结束后换稿不改变上一轮的ScriptGuide、反馈或报告。
 
 `scriptAlignments` 保存每个识别结果的最新 `{resultId,revision,state,status,transcriptText,scriptRange,matchRatio,matchedTokens,transcriptTokens,segmentAudio,issues,mappings}`。`status` 为 `aligned / ambiguous / unlocated / disabled`；`matchRatio` 是规范化词面的匹配比例，不是识别置信度或演讲准确率。`transcriptText` 始终为实际ASR原文，显示大小写独立。高版本修订替换旧映射及差异并重新计算受影响的位置；低/重复版本忽略，取消的临时结果撤销。当前本地ASR入口仍按原合同拒绝final之后的消息。
 
@@ -346,6 +346,17 @@ source = start + (t - outputStart) * (end - start) / (outputEnd - outputStart)
 - 本地任务保留原有 15 分钟超时；闲置约 2 小时清理，定期及请求时检查。只删除 `.local-media` 中合法任务目录，不修改用户原始文件。
 - 云端 `synthesizing/lipsyncing` 已提交时拒绝直接取消/删除；关闭页面不代表外部请求或费用已撤销。没有自动重试付费生成。
 - `source.bin`、`request.json`、配置、预算记录和进程内部状态不属于公开媒体下载白名单。私有服务器代码、Python 处理器和安装脚本也不能加入静态资源白名单。
+
+## 实时讲稿重点建议
+
+- `GET /api/rehearsal/emphasis/status` 返回 `configured/model/promptVersion`，不返回密钥。`POST /api/rehearsal/emphasis` 仅接受 `{scriptVersion,text}`（正整数版本、不超过15000个UTF-16字符），校验本机 Origin；不接受实际转写或检测数据。官方 `deepseek-flash` 只收到完整讲稿段落与必要提示，无工具调用或自动重试。20秒超时，服务关闭／请求断开取消。
+- 结果为 `{scriptVersion,model,promptVersion,complete,paragraphs,suggestions,rejected,usage}`。段落与建议按原文排序；每个非空原文行作为段落，UTF-16位置不归一化。每段必须出现一次，包括空建议段。截断、缺段、重复段或非法JSON整批失败（`code: incomplete`）。无效引用及重叠建议拒收并累计 `rejected`；无建议不代表没有值得强调的位置。没有固定建议数量限制。
+- `suggestions[]` 包含 `id/scriptVersion/paragraphId/script:{start,end,text}/reason/delivery/methods`；服务端用精确引用及唯一上下文定位，不采信模型偏移。只由后端读取 `DEEPSEEK_API_KEY`，测试导入 `createServer` 不自动加载开发者 `.env`。
+- 讲稿与LLM状态由页面持有：导入有效文本立即请求，不依赖会话、麦克风或语调开关；相同当前稿的完成/进行中请求复用，上一份有效缓存以全文、model、promptVersion匹配。换稿、移除、离页取消并用版本和请求身份拒绝迟到结果。导入自身另有请求身份；失败或取消不覆盖旧稿，也不让旧错误覆盖新状态。
+- 预览严格使用原文UTF-16位置高亮，不创建独立建议列表。选择只影响一张就近、可关闭的非模态卡片；不自动滚动/抢焦点，不与ASR联动。卡片在原稿滚动区内，悬浮卡片在锚点离开可见区时收起；长理由在极小空间中就地展开，共用同一滚动区，滚动阅读时保留仍可见的卡片。
+- 不再提供重点实际声音核对：无checks、summaries、alignmentEpoch、附近证据或临时声学特征副本。ScriptGuide修订/时间映射及整体AcousticCoach独立保留。
+- `stagecue-session-v4` 的可选 `emphasis` 为 `{scope:"script-only",scriptVersion,status,message,model,promptVersion,complete,rejected,suggestions,limitations}`，没有讲稿时也可为null。每轮开始保存该稿的建议快照；请求在停止后仍可完成，仅同版本的该轮快照更新。换稿后的结果不得回填上一轮。缺少声音检查字段表示未提供该分析，不代表表现正常；旧本地导出文件不迁移。
+- `voiceAnalysis` 继续标明整体声音变化规则与120秒特征保留窗口。诊断导出保留原有检测/故障记录，删除重点声音核对的专属汇总。完整建议保留在本轮报告，不受卡片关闭或视口影响；不含音视频或密钥。录后实例、接口及多语言路径不变。
 
 ## 修改合同的协作规则
 

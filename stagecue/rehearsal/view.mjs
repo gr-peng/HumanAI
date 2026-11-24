@@ -12,6 +12,133 @@ export const $ = (id) => document.getElementById(id);
 export const format = (t) =>
   `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
+export function createEmphasisView() {
+  const source = $('emphasisSource'),
+    card = $('emphasisCard'),
+    home = card.parentElement;
+  let shownText = null,
+    shownResult = null,
+    selected = null;
+  const node = (tag, text, className) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (className) el.className = className;
+    return el;
+  };
+  function close(returnFocus = false) {
+    const trigger = selected;
+    selected?.setAttribute('aria-expanded', 'false');
+    selected?.removeAttribute('aria-describedby');
+    selected = null;
+    card.hidden = true;
+    card.classList.remove('inline');
+    home.append(card);
+    if (returnFocus) trigger?.focus({ preventScroll: true });
+  }
+  function position() {
+    if (!selected || card.hidden) return;
+    const bounds = source.getBoundingClientRect(),
+      target = selected.getBoundingClientRect();
+    // A tall inline card is part of the same scrollable text. Keep it readable
+    // while its trigger scrolls away; removing it on every scroll would jump.
+    if (card.classList.contains('inline')) {
+      const content = card.getBoundingClientRect();
+      if (content.bottom <= bounds.top || target.top >= bounds.bottom) close();
+      return;
+    }
+    if (target.bottom <= bounds.top || target.top >= bounds.bottom) {
+      close();
+      return;
+    }
+    card.classList.remove('inline');
+    card.style.width = Math.min(290, source.clientWidth - 16) + 'px';
+    const height = card.offsetHeight;
+    const above = target.top - bounds.top - 8,
+      below = bounds.bottom - target.bottom - 8;
+    if (height > Math.max(above, below)) {
+      card.classList.add('inline');
+      card.style.left = card.style.top = '';
+      return;
+    }
+    card.style.left =
+      clamp(target.left - bounds.left, 6, source.clientWidth - card.offsetWidth - 8) + 'px';
+    card.style.top =
+      (below >= height
+        ? target.bottom - bounds.top + source.scrollTop + 6
+        : target.top - bounds.top + source.scrollTop - height - 6) + 'px';
+  }
+  function choose(button, suggestion) {
+    close();
+    selected = button;
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-describedby', 'emphasisCard');
+    $('emphasisQuote').textContent = suggestion.script.text;
+    $('emphasisReason').textContent = '理由：' + suggestion.reason;
+    $('emphasisDelivery').textContent = '可尝试：' + suggestion.delivery;
+    button.after(card);
+    card.hidden = false;
+    position();
+  }
+  $('closeEmphasis').onclick = () => close(true);
+  source.addEventListener('scroll', position);
+  home.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selected) {
+      event.preventDefault();
+      close(true);
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (selected && !card.contains(event.target) && !selected.contains(event.target)) close();
+  });
+  new ResizeObserver(() => {
+    card.classList.remove('inline');
+    position();
+  }).observe(source);
+  function render(coach) {
+    const suggestions = coach.result?.suggestions || [];
+    const messages = {
+      'no-script': '可选讲稿；也可直接开始脱稿练习。',
+      ready: '准备分析讲稿重点…',
+      loading: '正在生成重点建议，可直接开始练习。',
+    };
+    const message =
+      coach.status === 'complete'
+        ? (suggestions.length
+            ? suggestions.length + '处可选重点 · 点击查看建议。'
+            : '未生成明确重点；你仍可自主选择。') +
+          (coach.result.rejected
+            ? ' ' + coach.result.rejected + '条引用或重复建议未通过校验。'
+            : '')
+        : messages[coach.status] || coach.message;
+    if ($('emphasisStatus').textContent !== message) $('emphasisStatus').textContent = message;
+    if (shownText === coach.text && shownResult === coach.result) return;
+    const top = shownText === coach.text ? source.scrollTop : 0;
+    close();
+    shownText = coach.text;
+    shownResult = coach.result;
+    const content = document.createDocumentFragment();
+    let cursor = 0;
+    for (const suggestion of suggestions) {
+      content.append(document.createTextNode(coach.text.slice(cursor, suggestion.script.start)));
+      const button = node('button', suggestion.script.text, 'emphasis-mark');
+      button.type = 'button';
+      button.dataset.focusId = suggestion.id;
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', 'emphasisCard');
+      button.setAttribute('aria-label', suggestion.script.text + '，查看表达建议');
+      button.onclick = () => choose(button, suggestion);
+      content.append(button);
+      cursor = suggestion.script.end;
+    }
+    content.append(document.createTextNode(coach.text.slice(cursor)));
+    if (!coach.text)
+      content.append(node('p', '导入英文 TXT 或 DOCX，原稿会显示在这里。', 'small-muted'));
+    source.replaceChildren(content);
+    source.scrollTop = top;
+  }
+  return { render };
+}
+
 // Rehearsal-only presentation. It reads the current session and device state;
 // acquisition, cancellation, cue scheduling and session transitions remain in app.mjs.
 export function createRehearsalView({
@@ -219,6 +346,8 @@ export function createRehearsalView({
           ? '正在完成识别…'
           : '■ 结束练习';
     $('sessionSettings').disabled = busy;
+    $('scriptControls').disabled = busy;
+    $('scriptLocked').hidden = !busy;
     $('snooze').disabled = !running;
     $('recalibrate').disabled = !camera.active;
     $('sessionState').textContent = {

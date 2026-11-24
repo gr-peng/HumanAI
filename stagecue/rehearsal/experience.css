@@ -1,6 +1,33 @@
+.practice-main {
+  max-width: 1760px;
+  padding-left: clamp(16px, 3vw, 48px);
+  padding-right: clamp(16px, 3vw, 48px);
+}
 .practice-workspace {
-  grid-template-columns: 275px minmax(0, 1fr) 260px;
-  gap: 21px;
+  grid-template-columns: clamp(180px, 14vw, 200px) minmax(0, 1fr) clamp(300px, 23vw, 320px);
+  grid-template-areas: 'coach live script' 'coach details settings';
+  gap: 18px 16px;
+}
+.practice-workspace > .practice {
+  display: contents;
+}
+.practice-live {
+  grid-area: live;
+  min-width: 0;
+}
+.practice-details {
+  grid-area: details;
+  min-width: 0;
+}
+.audio-coach {
+  grid-area: coach;
+}
+.script-panel {
+  grid-area: script;
+  min-width: 0;
+}
+.practice-workspace > .sidebar {
+  grid-area: settings;
 }
 
 .audio-coach {
@@ -12,7 +39,7 @@
 
 .audio-coach .panel,
 .audio-coach .cue-card {
-  padding: 19px;
+  padding: 14px;
 }
 
 .audio-coach .cue-card {
@@ -141,14 +168,6 @@
   text-align: left;
 }
 
-.script-source {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 240px;
-  overflow: auto;
-  font: inherit;
-}
-
 .transcript-panel .section-top {
   flex-wrap: wrap;
 }
@@ -253,7 +272,7 @@
 }
 
 .practice-workspace .stage {
-  height: clamp(330px, 49vh, 540px);
+  height: clamp(380px, 54vh, 520px);
 }
 
 .capability-note {
@@ -277,14 +296,6 @@
 
 .sidebar .goal {
   padding: 13px 0;
-}
-
-@media (min-width: 1500px) {
-  .practice-main {
-    max-width: 1680px;
-    padding-left: 4%;
-    padding-right: 4%;
-  }
 }
 
 .live-caption {
@@ -343,60 +354,44 @@
   display: none;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1279px) {
   .practice-workspace {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-areas: 'live script' 'coach settings' 'details settings';
   }
-
-  .practice-workspace > .sidebar {
-    grid-column: 1/-1;
+  .audio-coach {
     display: grid;
-    grid-template-columns: 2fr 1fr;
+    grid-template-columns: 1fr 1fr;
   }
-
-  .practice-workspace .stage {
-    height: 420px;
-  }
-
   .practice-workspace .metrics .tiny-tag {
     display: none;
   }
 }
-
-@media (max-width: 760px) {
+@media (max-width: 959px) {
   .practice-workspace {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .audio-coach {
-    width: 100%;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'live' 'script' 'coach' 'details' 'settings';
   }
-
-  .audio-coach .voice-summary {
-    display: none;
-  }
-
-  .practice-workspace > .practice,
-  .practice-workspace > .sidebar {
-    width: 100%;
-  }
-
   .practice-workspace > .sidebar {
     display: flex;
     flex-direction: column;
   }
-
   .practice-workspace .stage {
-    height: 370px;
+    height: clamp(340px, 56vw, 460px);
   }
-
+  .audio-coach {
+    display: flex;
+    width: 100%;
+  }
   .audio-coach .cue-card {
-    grid-column: 1/-1;
+    order: -1;
   }
-
+}
+@media (max-width: 600px) {
+  .practice-workspace .stage {
+    height: clamp(280px, 78vw, 340px);
+  }
   .body-cue {
     font-size: 10px;
   }
@@ -491,4 +486,133 @@
   font-size: 12px;
   color: var(--muted, #61705b);
   line-height: 1.6;
+}
+/* Only the original text scrolls; the adjacent card stays within that region. */
+.script-panel {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+#scriptControls {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.script-name-row {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: start;
+  font-size: 12px;
+}
+.script-name-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.script-name-row button {
+  flex-shrink: 0;
+}
+.script-panel .small-muted {
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 10px 0 0;
+}
+#scriptImportStatus:empty {
+  display: none;
+}
+.script-preview {
+  margin-top: 12px;
+}
+.emphasis-browser {
+  position: relative;
+  height: clamp(280px, 40vh, 400px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  padding: 4px 8px 4px 2px;
+  white-space: pre-wrap;
+  line-height: 1.75;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.emphasis-browser:focus-visible,
+.script-panel button:focus-visible {
+  outline: 2px solid #73571f;
+  outline-offset: 2px;
+}
+.emphasis-mark {
+  display: inline;
+  background: #f6e7b3;
+  color: #574016;
+  border: 0;
+  border-bottom: 2px solid #ac8129;
+  border-radius: 3px;
+  font: inherit;
+  text-align: left;
+  padding: 0 1px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.emphasis-mark[aria-expanded='true'] {
+  outline: 2px solid #73571f;
+}
+.emphasis-card {
+  display: block;
+  position: absolute;
+  z-index: 5;
+  max-width: 100%;
+  border: 1px solid #d7c89e;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fffef8;
+  color: #304637;
+  box-shadow: 0 5px 18px #21342526;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.emphasis-card[hidden] {
+  display: none;
+}
+.emphasis-card.inline {
+  position: static;
+  margin: 8px 0;
+}
+.emphasis-card > span {
+  display: block;
+  margin-top: 7px;
+}
+.emphasis-card .emphasis-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+  margin-top: 0;
+}
+#closeEmphasis {
+  border: 0;
+  background: transparent;
+  padding: 0 5px;
+  font-size: 22px;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.voice-summary > summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width: 959px) {
+  .emphasis-browser {
+    height: 300px;
+  }
+}
+@media (pointer: coarse) {
+  #closeEmphasis {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

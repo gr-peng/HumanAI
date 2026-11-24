@@ -115,7 +115,19 @@ export async function runRehearsalLiveMarks(context, base) {
     assert.equal(pending, null, 'the control reached the actual HTTP audio adapter');
   };
   const start = async (text) => {
-    await page.locator('#referenceScript').fill(text);
+    if (text) {
+      await page
+        .locator('#scriptFile')
+        .setInputFiles({ name: 'script.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await page.waitForFunction(
+        (text) => document.getElementById('emphasisSource').textContent === text,
+        text,
+      );
+    } else {
+      if (await page.locator('#removeScript').isVisible())
+        await page.locator('#removeScript').click();
+      assert.equal(await page.locator('#scriptName').textContent(), '未导入讲稿');
+    }
     await page.locator('#start').click();
     await page.waitForFunction(
       () => document.querySelector('#sessionState').textContent === '练习进行中',
@@ -380,7 +392,7 @@ export async function runRehearsalLiveMarks(context, base) {
     await emit(4, 'stable', repeated, stable, true);
     assert.equal(await marks().count(), 0, 'ASR failure withdraws unfinished candidates');
     assert.equal(await page.locator('#liveCaption').isHidden(), true);
-    assert.match(await page.locator('#speechServiceStatus').textContent(), /无效|暂停/);
+    assert.match(await page.locator('#asrBadge').textContent(), /无效|暂停/);
     await finish();
     report = await exportedReport(page);
     assert.deepEqual(report.issues, []);

@@ -228,7 +228,8 @@ export async function runRehearsalCues(context, base, output) {
     await page.locator('#goalTime').uncheck();
     await page.locator('#goalVoice').uncheck();
     await page.locator('#goalHead').uncheck();
-    assert.equal(await page.locator('#goalSmile').isChecked(), false);
+    assert.equal(await page.locator('#goalSmile').isChecked(), true);
+    await page.locator('#goalSmile').uncheck();
     assert.equal(await page.locator('#showDetections').isChecked(), false);
     await page.locator('#start').click();
     await page.waitForFunction(
