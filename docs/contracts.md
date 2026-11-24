@@ -347,16 +347,17 @@ source = start + (t - outputStart) * (end - start) / (outputEnd - outputStart)
 - 云端 `synthesizing/lipsyncing` 已提交时拒绝直接取消/删除；关闭页面不代表外部请求或费用已撤销。没有自动重试付费生成。
 - `source.bin`、`request.json`、配置、预算记录和进程内部状态不属于公开媒体下载白名单。私有服务器代码、Python 处理器和安装脚本也不能加入静态资源白名单。
 
-## 实时讲稿重点建议
+## 实时讲稿表达建议
 
-- `GET /api/rehearsal/emphasis/status` 返回 `configured/model/promptVersion`，不返回密钥。`POST /api/rehearsal/emphasis` 仅接受 `{scriptVersion,text}`（正整数版本、不超过15000个UTF-16字符），校验本机 Origin；不接受实际转写或检测数据。官方 `deepseek-flash` 只收到完整讲稿段落与必要提示，无工具调用或自动重试。20秒超时，服务关闭／请求断开取消。
-- 结果为 `{scriptVersion,model,promptVersion,complete,paragraphs,suggestions,rejected,usage}`。段落与建议按原文排序；每个非空原文行作为段落，UTF-16位置不归一化。每段必须出现一次，包括空建议段。截断、缺段、重复段或非法JSON整批失败（`code: incomplete`）。无效引用及重叠建议拒收并累计 `rejected`；无建议不代表没有值得强调的位置。没有固定建议数量限制。
-- `suggestions[]` 包含 `id/scriptVersion/paragraphId/script:{start,end,text}/reason/delivery/methods`；服务端用精确引用及唯一上下文定位，不采信模型偏移。只由后端读取 `DEEPSEEK_API_KEY`，测试导入 `createServer` 不自动加载开发者 `.env`。
-- 提示版本 `script-emphasis-v3` 根据句段局部表达需要选择聚焦的词、短语或短句，不只选择全篇主旨；必要时可选择表达统一的句段，不合并各有作用的重音目标。理由须对应原文关系，delivery须点明重读词、变速范围或自然停顿位置，避免机械停顿或拆开紧密短语。这是生成指导，引用/完整性校验不保证建议的教学质量。
+- `GET /api/rehearsal/emphasis/status` 返回 `configured/model/promptVersion`，不返回密钥。`POST /api/rehearsal/emphasis` 仅接受 `{scriptVersion,text}`（正整数版本、不超过15000个UTF-16字符），校验本机 Origin；不接受实际转写或检测数据。官方 `deepseek-flash` 只收到讲稿及必要提示，输入为 `{paragraphs:[{paragraphId,sentences:[{sentenceId,text}]}]}`，不发送文件名、会话标识或本地偏移。只由后端读取 `DEEPSEEK_API_KEY`，测试导入 `createServer` 不自动加载开发者 `.env`。60秒超时，无工具调用、自动重试或自动续写；服务关闭／请求断开取消。
+- 每个非空原文行作为段落。段内使用英文 `Intl.Segmenter` 切分句段，合并常见称谓及姓名首字母误切；不改写原稿，UTF-16位置不归一化。句段是定位单位，不能保证等同于语言学完整句（引语、缩写、舞台备注可能影响边界）。`sentences[]` 为 `{id,paragraphId,start,end,text}`，所有位置在本地从原稿计算。
+- 上游按顺序返回 `{sentences:[{sentenceId,suggestions:[{kind,quote,context,reason,delivery}]}]}`。每个句段ID必须恰好出现一次，包括空建议句段；截断、缺失、重复、未知或乱序ID、非法JSON整批失败（`code: incomplete`）。输出预算为 `min(24576,max(2048,ceil((1024+6*字词数+96*句段数)/512)*512))`，响应大小上限1 MiB；数量不以固定建议配额限制。`complete`表示全部句段结构已返回，不表示每句有建议或内容质量合格。
+- 结果为 `{scriptVersion,model,promptVersion,complete,paragraphs,sentences,suggestions,rejected,usage}`。扁平 `suggestions[]` 为 `id/scriptVersion/paragraphId/sentenceId/kind/script:{start,end,text}/reason/delivery`，`kind`取代旧`methods`，为 `stress / intonation / rhythm`。重弱读的quote/context必须精确引用所属句段，context在该句唯一且quote在context内唯一；同句词级引用不可重叠。句级语调/节奏的quote/context必须为空，以句段ID定位到整句，每类每句至多一条；同句词级与句级范围允许包含。非法类型、引用、重复或空理由/建议拒收并累计`rejected`；理由和建议各不超过300字符。拒收数量向用户显示，无建议不代表无需调整。
+- 提示版本 `script-emphasis-v4` 按“任务／覆盖／可选维度／选择／输出”组织：逐句考虑重弱读、语调、节奏，让大多数有信息或交流作用的句子获得局部建议；允许空建议，不强迫三类齐全。stress点明词语及局部作用，不给音标/词内音节；intonation避免机械升降；rhythm优先考虑让步、转折、长句、步骤列举的意群与句内快慢，不能只用词级重读替代。理由须具体，读法可执行且不拆开紧密短语。原稿内指令引文和舞台备注作为数据。这是生成指导，引用/完整性校验不保证建议的教学质量或覆盖质量。
 - 讲稿与LLM状态由页面持有：导入有效文本立即请求，不依赖会话、麦克风或语调开关；相同当前稿的进行中请求复用。重新导入已完成同稿也先读取status，上一份有效缓存须与全文、model、promptVersion一致才复用，否则重新生成；开始/结束排练不请求，旧轮报告不改写。换稿、移除、离页取消并用版本和请求身份拒绝迟到结果。导入自身另有请求身份；失败或取消不覆盖旧稿，也不让旧错误覆盖新状态。
-- 预览严格使用原文UTF-16位置高亮，不创建独立建议列表。选择只影响一张就近、可关闭的非模态卡片；不自动滚动/抢焦点，不与ASR联动。卡片在原稿滚动区内，悬浮卡片在锚点离开可见区时收起；长理由在极小空间中就地展开，共用同一滚动区，滚动阅读时保留仍可见的卡片。
+- 预览严格使用原文UTF-16位置：词级琥珀高亮，句尾轻量语调/节奏按钮，不创建独立建议列表，不以整句黄色标记句级建议。选词卡片显示该词及同句语调/节奏；句尾入口只显示句级建议，按类型分组共用一张可关闭的非模态卡片。按钮标签用CSS呈现并提供aria-label，不插入原稿文本；卡片关闭时原稿文字保持一致。不自动滚动/抢焦点，不与ASR联动。卡片在原稿滚动区内，悬浮卡片在锚点离开可见区时收起；长理由在极小空间中就地展开，共用同一滚动区，滚动阅读时保留仍可见的卡片。
 - 不再提供重点实际声音核对：无checks、summaries、alignmentEpoch、附近证据或临时声学特征副本。ScriptGuide修订/时间映射及整体AcousticCoach独立保留。
-- `stagecue-session-v4` 的可选 `emphasis` 为 `{scope:"script-only",scriptVersion,status,message,model,promptVersion,complete,rejected,suggestions,limitations}`，没有讲稿时也可为null。每轮开始保存该稿的建议快照；请求在停止后仍可完成，仅同版本的该轮快照更新。换稿后的结果不得回填上一轮。缺少声音检查字段表示未提供该分析，不代表表现正常；旧本地导出文件不迁移。
+- `stagecue-session-v4` 的可选 `emphasis` 为 `{scope:"script-only",scriptVersion,status,message,model,promptVersion,complete,rejected,sentences,suggestions,limitations}`，没有讲稿时也可为null。本次仅演进排练的可选emphasis负载，顶层schema不变；通过promptVersion区分旧结果，旧本地导出文件不迁移。每轮开始保存该稿的建议快照；请求在停止后仍可完成，仅同版本的该轮快照更新。换稿后的结果不得回填上一轮。缺少声音检查字段表示未提供该分析，不代表表现正常。
 - `voiceAnalysis` 继续标明整体声音变化规则与120秒特征保留窗口。诊断导出保留原有检测/故障记录，删除重点声音核对的专属汇总。完整建议保留在本轮报告，不受卡片关闭或视口影响；不含音视频或密钥。录后实例、接口及多语言路径不变。
 
 ## 修改合同的协作规则

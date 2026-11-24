@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { paragraphs, validateSuggestions } from '../../rehearsal/server/emphasis.mjs';
-const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v3' };
+import { sentences, validateSuggestions } from '../../rehearsal/server/emphasis.mjs';
+const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v4' };
 const suggestion = (quote) => ({
+  kind: 'stress',
   quote,
   context: quote,
   reason: '本段的关键行动。',
   delivery: '可以稍慢或停顿，也可选择其他重点。',
-  methods: ['pause'],
 });
-const resultFor = (text, version, quotes = ['clean water']) =>
+const resultFor = (text, version, quotes = ['clean water'], withSentenceAdvice = false) =>
   validateSuggestions(
     {
-      paragraphs: paragraphs(text).map((p) => ({
-        paragraphId: p.id,
-        suggestions: quotes.map(suggestion),
+      sentences: sentences(text).map((s) => ({
+        sentenceId: s.id,
+        suggestions: [
+          ...quotes.filter((quote) => s.text.includes(quote)).map(suggestion),
+          ...(withSentenceAdvice && s.text.includes(quotes[0])
+            ? ['intonation', 'rhythm'].map((kind) => ({ ...suggestion(''), kind }))
+            : []),
+        ],
       })),
     },
     text,
@@ -76,7 +81,9 @@ export async function runRehearsalEmphasisFlow(context, base) {
     const { text, scriptVersion, ...extra } = route.request().postDataJSON();
     assert.deepEqual(extra, {});
     await route
-      .fulfill({ json: { ...resultFor(text, scriptVersion), promptVersion } })
+      .fulfill({
+        json: { ...resultFor(text, scriptVersion, ['clean water'], true), promptVersion },
+      })
       .catch(() => {});
   };
   const state = () => page.evaluate(() => window.__emphasisFlow.emphasis.status);
@@ -115,6 +122,11 @@ export async function runRehearsalEmphasisFlow(context, base) {
       assert.equal(await page.locator('#removeScript').isDisabled(), true);
       await page.locator('.emphasis-mark').click();
       assert.equal(await page.locator('#emphasisCard').isVisible(), true);
+      assert.equal(await page.locator('.emphasis-card-group').count(), 3);
+      await page.keyboard.press('Escape');
+      await page.locator('.emphasis-sentence-button').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('.emphasis-card-group').count(), 2);
       await page.keyboard.press('Escape');
       await stop();
       assert.equal(await page.locator('#scriptFile').isDisabled(), false);
@@ -187,6 +199,11 @@ export async function runRehearsalEmphasisFlow(context, base) {
     const report = await page.evaluate(() => window.__emphasisFlow.report());
     assert.equal(report.emphasis.complete, true);
     assert.equal(report.emphasis.scope, 'script-only');
+    assert.equal(report.emphasis.sentences.length, 1);
+    assert.deepEqual(
+      new Set(report.emphasis.suggestions.map((s) => s.kind)),
+      new Set(['stress', 'intonation', 'rhythm']),
+    );
     for (const field of ['checks', 'summaries', 'alignmentEpoch'])
       assert.equal(field in report.emphasis, false);
     assert.equal(report.script.name, 'pending.txt');
@@ -201,7 +218,7 @@ export async function runRehearsalEmphasisFlow(context, base) {
     return [
       'File import auto-analyzes before rehearsal without microphone/voice; cache survives rounds',
       'Replacement cancels and isolates late responses; unavailable/truncated suggestions retain original',
-      'Preview interactive during rehearsal; stop permits pending suggestions; removal and previous-round reports remain independent',
+      'Word and sentence advice stay interactive during rehearsal; stop permits pending suggestions; removal and previous-round reports remain independent',
     ];
   } finally {
     for (const r of pending) await r.abort().catch(() => {});
@@ -224,7 +241,7 @@ export async function runRehearsalEmphasis(context, base, output) {
     (_, i) =>
       'Topic ' +
       (i + 1) +
-      '. Clean water helps every family. We need reliable service and a practical budget. Our next step is a small pilot with public results.',
+      '. Clean water helps every family with reliable service and a practical budget. Our next step is a small pilot with public results.',
   ).join('\n\n');
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -240,10 +257,12 @@ export async function runRehearsalEmphasis(context, base, output) {
     });
     for (let i = 0; i < 200 && !pending; i++) await page.waitForTimeout(10);
     assert.ok(pending);
-    const result = resultFor(text, pending.request().postDataJSON().scriptVersion, [
-      'Clean water helps every family. We need reliable service',
-      'a small pilot',
-    ]);
+    const result = resultFor(
+      text,
+      pending.request().postDataJSON().scriptVersion,
+      ['Clean water helps every family with reliable service', 'a small pilot'],
+      true,
+    );
     // The prompt asks for short advice, but valid responses can be longer.
     result.suggestions.at(-1).reason = '说明试点的目的与后续行动。'.repeat(15);
     result.suggestions.at(-1).delivery = '先说清关键行动，再自然停顿。'.repeat(12);
@@ -253,6 +272,7 @@ export async function runRehearsalEmphasis(context, base, output) {
     assert.equal(await page.locator('#emphasisSource').evaluate((el) => el.scrollTop), 140);
     assert.equal(await page.locator('#emphasisSource').textContent(), text);
     assert.equal(await page.locator('.emphasis-mark').count(), 80);
+    assert.equal(await page.locator('.emphasis-sentence-button').count(), 40);
     assert.equal(await page.locator('#emphasisCard').isHidden(), true);
     assert.equal(
       await page
@@ -288,6 +308,7 @@ export async function runRehearsalEmphasis(context, base, output) {
           'multiline highlight',
         );
       assert.equal(await page.locator('#emphasisCard').isVisible(), true);
+      assert.equal(await page.locator('.emphasis-card-group').count(), 3);
       const layout = await page.evaluate(() => {
         const box = (id) => document.getElementById(id).getBoundingClientRect();
         const source = box('emphasisSource'),
@@ -339,6 +360,19 @@ export async function runRehearsalEmphasis(context, base, output) {
     await page.screenshot({ path: path.join(output, 'script-only-card.png'), fullPage: true });
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#emphasisCard').isHidden(), true);
+    await page.locator('.emphasis-sentence-button').first().focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.emphasis-card-group').count(), 2);
+    assert.equal(await page.locator('.emphasis-card-group[data-kind="stress"]').count(), 0);
+    assert.match(await page.locator('#emphasisQuote').textContent(), /Clean water/);
+    await page.keyboard.press('Escape');
+    assert.equal(
+      await page
+        .locator('.emphasis-sentence-button')
+        .first()
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
     await page.locator('.emphasis-mark').nth(1).click();
     assert.equal(await page.locator('#emphasisQuote').textContent(), 'a small pilot');
     await page.locator('#emphasisSource').hover();
@@ -374,7 +408,8 @@ export async function runRehearsalEmphasis(context, base, output) {
     );
     assert.ok(
       await page
-        .locator('#emphasisDelivery')
+        .locator('.emphasis-delivery')
+        .last()
         .evaluate(
           (el) =>
             el.getBoundingClientRect().bottom <=

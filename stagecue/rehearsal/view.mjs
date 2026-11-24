@@ -19,6 +19,7 @@ export function createEmphasisView() {
   let shownText = null,
     shownResult = null,
     selected = null;
+  const labels = { stress: '重读与弱读', intonation: '本句语调', rhythm: '本句节奏' };
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -67,14 +68,24 @@ export function createEmphasisView() {
         ? target.bottom - bounds.top + source.scrollTop + 6
         : target.top - bounds.top + source.scrollTop - height - 6) + 'px';
   }
-  function choose(button, suggestion) {
+  function choose(button, quote, advice) {
     close();
     selected = button;
     button.setAttribute('aria-expanded', 'true');
     button.setAttribute('aria-describedby', 'emphasisCard');
-    $('emphasisQuote').textContent = suggestion.script.text;
-    $('emphasisReason').textContent = '理由：' + suggestion.reason;
-    $('emphasisDelivery').textContent = '可尝试：' + suggestion.delivery;
+    $('emphasisQuote').textContent = quote;
+    $('emphasisAdvice').replaceChildren(
+      ...advice.map((suggestion) => {
+        const group = node('span', '', 'emphasis-card-group');
+        group.dataset.kind = suggestion.kind;
+        group.append(
+          node('strong', labels[suggestion.kind]),
+          node('span', '理由：' + suggestion.reason),
+          node('span', '可尝试：' + suggestion.delivery, 'emphasis-delivery'),
+        );
+        return group;
+      }),
+    );
     button.after(card);
     card.hidden = false;
     position();
@@ -96,16 +107,18 @@ export function createEmphasisView() {
   }).observe(source);
   function render(coach) {
     const suggestions = coach.result?.suggestions || [];
+    const stressCount = suggestions.filter((s) => s.kind === 'stress').length;
+    const sentenceCount = suggestions.length - stressCount;
     const messages = {
       'no-script': '可选讲稿；也可直接开始脱稿练习。',
-      ready: '准备分析讲稿重点…',
-      loading: '正在生成重点建议，可直接开始练习。',
+      ready: '准备分析讲稿…',
+      loading: '正在逐句生成表达建议，可直接开始练习。',
     };
     const message =
       coach.status === 'complete'
         ? (suggestions.length
-            ? suggestions.length + '处可选重点 · 点击查看建议。'
-            : '未生成明确重点；你仍可自主选择。') +
+            ? `${stressCount}处重弱读 · ${sentenceCount}条语调/节奏建议`
+            : '未生成具体表达建议；你仍可自主选择读法。') +
           (coach.result.rejected
             ? ' ' + coach.result.rejected + '条引用或重复建议未通过校验。'
             : '')
@@ -118,17 +131,47 @@ export function createEmphasisView() {
     shownResult = coach.result;
     const content = document.createDocumentFragment();
     let cursor = 0;
-    for (const suggestion of suggestions) {
-      content.append(document.createTextNode(coach.text.slice(cursor, suggestion.script.start)));
-      const button = node('button', suggestion.script.text, 'emphasis-mark');
-      button.type = 'button';
-      button.dataset.focusId = suggestion.id;
-      button.setAttribute('aria-expanded', 'false');
-      button.setAttribute('aria-controls', 'emphasisCard');
-      button.setAttribute('aria-label', suggestion.script.text + '，查看表达建议');
-      button.onclick = () => choose(button, suggestion);
-      content.append(button);
-      cursor = suggestion.script.end;
+    for (const sentence of coach.result?.sentences || []) {
+      content.append(document.createTextNode(coach.text.slice(cursor, sentence.start)));
+      const row = node('span', '', 'emphasis-sentence');
+      row.dataset.sentenceId = sentence.id;
+      const advice = suggestions.filter((s) => s.sentenceId === sentence.id);
+      const sentenceAdvice = advice
+        .filter((s) => s.kind !== 'stress')
+        .sort((a, b) => (a.kind === 'intonation' ? -1 : b.kind === 'intonation' ? 1 : 0));
+      let at = sentence.start;
+      for (const suggestion of advice.filter((s) => s.kind === 'stress')) {
+        row.append(document.createTextNode(coach.text.slice(at, suggestion.script.start)));
+        const button = node('button', suggestion.script.text, 'emphasis-mark');
+        button.type = 'button';
+        button.dataset.focusId = suggestion.id;
+        button.setAttribute('aria-expanded', 'false');
+        button.setAttribute('aria-controls', 'emphasisCard');
+        button.setAttribute('aria-label', suggestion.script.text + '，查看重弱读与本句建议');
+        button.onclick = () =>
+          choose(button, suggestion.script.text, [suggestion, ...sentenceAdvice]);
+        row.append(button);
+        at = suggestion.script.end;
+      }
+      row.append(document.createTextNode(coach.text.slice(at, sentence.end)));
+      if (sentenceAdvice.length) {
+        // A CSS label keeps controls out of the original text and copied script.
+        const button = node('button', '', 'emphasis-sentence-button');
+        button.type = 'button';
+        button.dataset.label = sentenceAdvice
+          .map((s) => (s.kind === 'rhythm' ? '节奏' : '语调'))
+          .join('·');
+        button.setAttribute('aria-expanded', 'false');
+        button.setAttribute('aria-controls', 'emphasisCard');
+        button.setAttribute(
+          'aria-label',
+          '查看本句' + button.dataset.label + '建议：' + sentence.text,
+        );
+        button.onclick = () => choose(button, sentence.text, sentenceAdvice);
+        row.append(button);
+      }
+      content.append(row);
+      cursor = sentence.end;
     }
     content.append(document.createTextNode(coach.text.slice(cursor)));
     if (!coach.text)

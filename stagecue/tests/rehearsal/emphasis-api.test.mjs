@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { createServer } from '../../server.mjs';
 import {
   paragraphs,
+  sentences,
   outputBudget,
   validateSuggestions,
   suggestEmphasis,
 } from '../../rehearsal/server/emphasis.mjs';
 const item = (quote, context = quote) => ({
+  kind: 'stress',
   quote,
   context,
   reason: '核心概念',
   delivery: '可以稍慢，也可突出别处',
-  methods: ['pitch', 'pause'],
 });
 const response = (value) =>
   new Response(
@@ -28,95 +29,172 @@ const response = (value) =>
     }),
   );
 
-test('quotes use original UTF16 offsets, repeated phrases need unique exact context', () => {
+test('sentence spans preserve UTF16, paragraphs, titles, initials, decimals, quotes and stage notes', () => {
+  const text =
+    '  😀 Dr. Smith and J. Brown read 3.14 in the U.S. today. Next question: Why?\r\n\r\n（点）Use image I. The attacker adds delta.\nHe said, "Wait. Come back." Then left.';
+  const rows = sentences(text);
+  assert.deepEqual(
+    rows.map((s) => s.text),
+    [
+      '😀 Dr. Smith and J. Brown read 3.14 in the U.S. today.',
+      'Next question: Why?',
+      '（点）Use image I.',
+      'The attacker adds delta.',
+      'He said, "Wait.',
+      'Come back."',
+      'Then left.',
+    ],
+  );
+  assert.deepEqual(
+    rows.map((s) => s.id),
+    ['p1s1', 'p1s2', 'p2s1', 'p2s2', 'p3s1', 'p3s2', 'p3s3'],
+  );
+  for (const row of rows) assert.equal(text.slice(row.start, row.end), row.text);
+  assert.equal(paragraphs(text)[1].text, '（点）Use image I. The attacker adds delta.');
+});
+
+const sentenceAdvice = (kind) => ({ ...item(''), kind, context: '' });
+const groups = (text, choose = () => []) => ({
+  sentences: sentences(text).map((s) => ({ sentenceId: s.id, suggestions: choose(s) })),
+});
+
+test('word and sentence advice coexist; exact context disambiguates repeated quotes without invented offsets', () => {
   const text = '😀 clean water today, clean water tomorrow.\r\n\r\n  A better future. ';
-  const p = paragraphs(text);
   const result = validateSuggestions(
-    {
-      paragraphs: [
-        {
-          paragraphId: 'p1',
-          suggestions: [
+    groups(text, (s) =>
+      s.paragraphId === 'p1'
+        ? [
             item('clean water'),
             item('clean water', 'clean water tomorrow'),
             item('clean water', 'clean water tomorrow'),
             item('invented'),
-          ],
-        },
-        {
-          paragraphId: 'p2',
-          suggestions: [item('better future', 'invented context'), item('better future')],
-        },
-      ],
-    },
+            sentenceAdvice('rhythm'),
+            sentenceAdvice('intonation'),
+          ]
+        : [item('better future', 'invented context'), item('better future')],
+    ),
     text,
     2,
   );
   assert.equal(result.rejected, 4);
-  assert.equal(result.suggestions.length, 2);
+  assert.equal(result.suggestions.length, 4);
+  assert.equal(result.sentences.length, 2);
   for (const s of result.suggestions)
     assert.equal(text.slice(s.script.start, s.script.end), s.script.text);
-  assert.equal(p[1].text, 'A better future.');
+  const shared = result.suggestions.filter((s) => s.sentenceId === 'p1s1');
+  assert.deepEqual(new Set(shared.map((s) => s.kind)), new Set(['stress', 'rhythm', 'intonation']));
+  const whole = shared.find((s) => s.kind === 'rhythm');
+  const word = shared.find((s) => s.kind === 'stress');
+  assert.ok(whole.script.start < word.script.start && whole.script.end > word.script.end);
 });
-test('no suggestion quota: 6, 12, 40 and 80 paragraphs retain the final suggestion', () => {
+
+test('invalid kinds, cross-sentence quotes and duplicate sentence advice are rejected, empty rows remain valid', () => {
+  const text = 'First point. Second point.';
+  const result = validateSuggestions(
+    groups(text, (s) =>
+      s.id === 'p1s1'
+        ? [
+            item('point. Second point.'),
+            { ...item('point'), kind: 'performance-score' },
+            item('First'),
+            item('First point'),
+            sentenceAdvice('rhythm'),
+            sentenceAdvice('rhythm'),
+            { ...sentenceAdvice('intonation'), quote: 'First point.' },
+            { ...item('point'), reason: ' ' },
+          ]
+        : [],
+    ),
+    text,
+    1,
+  );
+  assert.equal(result.rejected, 6);
+  assert.equal(result.suggestions.length, 2);
+  assert.equal(result.sentences.length, 2);
+  assert.equal(validateSuggestions(groups(text), text, 1).suggestions.length, 0);
+});
+
+test('no suggestion quota: 6, 12, 40 and 80 sentences preserve advice in the last sentence', () => {
   for (const count of [6, 12, 40, 80]) {
     const text = Array.from(
       { length: count },
       (_, i) => `Topic ${i}: support reliable access for our community.`,
-    ).join('\n');
+    ).join(' ');
     const result = validateSuggestions(
-      {
-        paragraphs: paragraphs(text).map((p) => ({
-          paragraphId: p.id,
-          suggestions: [item(p.text)],
-        })),
-      },
+      groups(text, () => [item('reliable access'), sentenceAdvice('rhythm')]),
       text,
       1,
     );
-    assert.equal(result.suggestions.length, count);
-    assert.equal(result.suggestions.at(-1).script.end, text.length);
-    assert.ok(outputBudget(text) >= 2048 && outputBudget(text) <= 16384);
+    assert.equal(result.suggestions.length, 2 * count);
+    assert.equal(result.sentences.length, count);
+    assert.equal(result.sentences.at(-1).end, text.length);
+    assert.equal(
+      result.suggestions.filter((s) => s.sentenceId === result.sentences.at(-1).id).length,
+      2,
+    );
+    assert.ok(outputBudget(text) >= 2048 && outputBudget(text) <= 24576);
   }
+  assert.ok(
+    outputBudget('One point. '.repeat(53)) > outputBudget('One point '.repeat(53)),
+    'sentence-rich text receives more output budget',
+  );
+  assert.equal(
+    outputBudget('Each trial tests a specific local action and reports its outcome. '.repeat(180)),
+    24576,
+    'long dense scripts have a bounded output budget without a suggestion quota',
+  );
 });
-test('missing, duplicate, reordered paragraphs and invalid JSON cannot publish partial success', async () => {
-  const text = 'First topic.\nSecond topic.';
-  for (const groups of [
+
+test('missing, duplicate, unknown or reordered sentences cannot publish partial success even inside one paragraph', async () => {
+  const text = 'First point. Second point.\nThird point.';
+  const rows = groups(text).sentences;
+  for (const candidate of [
     [],
-    [{ paragraphId: 'p1', suggestions: [] }],
-    [
-      { paragraphId: 'p1', suggestions: [] },
-      { paragraphId: 'p1', suggestions: [] },
-    ],
-  ])
-    assert.throws(() => validateSuggestions({ paragraphs: groups }, text, 1), {
+    rows.slice(1),
+    [rows[0], rows[0], rows[2]],
+    [rows[1], rows[0], rows[2]],
+    [rows[0], rows[1], { sentenceId: 'unknown', suggestions: [] }],
+    [rows[0], { sentenceId: 'p1s2', suggestions: null }, rows[2]],
+  ]) {
+    assert.throws(() => validateSuggestions({ sentences: candidate }, text, 1), {
       code: 'incomplete',
     });
+  }
   await assert.rejects(
     suggestEmphasis(text, 1, { key: 'fake', fetchImpl: async () => new Response('bad json') }),
     { code: 'incomplete' },
   );
 });
-test('outgoing request contains only paragraphs and prompt, fixed flash model, no identifiers or sensor data', async () => {
+
+test('outgoing request includes only original sentence text and structural IDs, fixed model, no capture data or identifiers', async () => {
   let payload;
-  const result = await suggestEmphasis('A better future.', 99, {
+  const text = 'A better future. A clearer plan.';
+  const result = await suggestEmphasis(text, 99, {
     key: 'fake-key',
     fetchImpl: async (url, request) => {
       assert.equal(url, 'https://api.deepseek.com/responses');
-      payload = JSON.parse(request.body);
       assert.equal(request.headers.Authorization, 'Bearer fake-key');
-      return response({
-        paragraphs: [{ paragraphId: 'p1', suggestions: [item('better future')] }],
-      });
+      payload = JSON.parse(request.body);
+      return response(groups(text, (s) => (s.id === 'p1s1' ? [item('better future')] : [])));
     },
   });
   assert.equal(payload.model, 'deepseek-flash');
   assert.deepEqual(JSON.parse(payload.input), {
-    paragraphs: [{ paragraphId: 'p1', text: 'A better future.' }],
+    paragraphs: [
+      {
+        paragraphId: 'p1',
+        sentences: [
+          { sentenceId: 'p1s1', text: 'A better future.' },
+          { sentenceId: 'p1s2', text: 'A clearer plan.' },
+        ],
+      },
+    ],
   });
   assert.ok(!JSON.stringify(payload).includes('fake-key'));
   assert.equal(result.scriptVersion, 99);
+  assert.equal(result.sentences.length, 2);
 });
+
 test('truncated response, overlarge output, auth, timeout and cancellation are distinct, with one request', async () => {
   for (const fetchImpl of [
     async () =>
@@ -183,7 +261,7 @@ test('API status has no secret; Origin, input, private files and missing config 
     assert.deepEqual(await (await fetch(base + '/api/rehearsal/emphasis/status')).json(), {
       configured: false,
       model: 'deepseek-flash',
-      promptVersion: 'script-emphasis-v3',
+      promptVersion: 'script-emphasis-v4',
     });
     const post = (body, origin = base) =>
       fetch(base + '/api/rehearsal/emphasis', {

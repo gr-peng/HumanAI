@@ -574,6 +574,28 @@
 .emphasis-mark[aria-expanded='true'] {
   outline: 2px solid #73571f;
 }
+.emphasis-sentence-button {
+  display: inline-block;
+  margin: 0 3px;
+  padding: 1px 5px;
+  border: 1px solid #9bb5ae;
+  border-radius: 5px;
+  background: #edf4f1;
+  color: #28564a;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  vertical-align: baseline;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+}
+.emphasis-sentence-button::after {
+  content: attr(data-label);
+}
+.emphasis-sentence-button[aria-expanded='true'] {
+  outline: 2px solid #28564a;
+}
 .emphasis-card {
   display: block;
   position: absolute;
@@ -606,6 +628,16 @@
   align-items: start;
   gap: 8px;
   margin-top: 0;
+}
+.emphasis-card-group,
+.emphasis-card-group > span {
+  display: block;
+  margin-top: 6px;
+}
+.emphasis-card-group + .emphasis-card-group {
+  border-top: 1px solid #e4dfd1;
+  padding-top: 7px;
+  margin-top: 9px;
 }
 #closeEmphasis {
   border: 0;

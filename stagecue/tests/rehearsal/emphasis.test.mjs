@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmphasisCoach } from '../../rehearsal/emphasis.mjs';
 const text = 'Today we bring clean water to every home.';
-const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v3' };
+const service = { configured: true, model: 'deepseek-flash', promptVersion: 'script-emphasis-v4' };
 const result = (version) => ({
   ...service,
   complete: true,
   scriptVersion: version,
+  sentences: [{ id: 'p1s1', paragraphId: 'p1', start: 0, end: text.length, text }],
   suggestions: [
     {
       id: 'focus-1',
+      kind: 'stress',
+      sentenceId: 'p1s1',
       script: { start: 15, end: 26, text: 'clean water' },
       reason: '主题',
       delivery: '稍慢',
@@ -71,6 +74,8 @@ test('only script text and version are sent; repeated preparation reuses the com
   );
   const report = coach.report();
   assert.equal(report.scope, 'script-only');
+  assert.deepEqual(report.sentences, complete.sentences);
+  assert.equal(report.suggestions[0].kind, 'stress');
   for (const field of ['checks', 'summaries', 'alignmentEpoch', 'rule'])
     assert.equal(field in report, false);
 });
@@ -187,6 +192,7 @@ test('truncation and incomplete or mismatched versions never publish partial sug
     { code: 'incomplete', error: '输出截断' },
     { ...result(99) },
     { ...result(2), complete: false },
+    { ...result(2), sentences: undefined },
   ]) {
     const coach = new EmphasisCoach();
     coach.reset(text);

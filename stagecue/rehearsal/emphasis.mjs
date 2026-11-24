@@ -74,15 +74,16 @@ export class EmphasisCoach {
       if (this.pending !== controller || this.version !== version) return;
       if (!response.ok) {
         this.status = result.code || 'unavailable';
-        this.message = result.error || '未取得完整重点建议。';
+        this.message = result.error || '未取得完整表达建议。';
         return;
       }
       if (
         !result.complete ||
         result.scriptVersion !== version ||
+        !Array.isArray(result.sentences) ||
         !Array.isArray(result.suggestions)
       )
-        throw new Error('未取得完整重点建议。');
+        throw new Error('未取得完整表达建议。');
       this.result = result;
       this.status = 'complete';
       this.cache = { text: this.text, result };
@@ -105,6 +106,7 @@ export class EmphasisCoach {
       promptVersion: this.result?.promptVersion || null,
       complete: !!this.result?.complete,
       rejected: this.result?.rejected || 0,
+      sentences: this.result?.sentences || [],
       suggestions: this.result?.suggestions || [],
       limitations: [
         'Optional script suggestions, not performance scores or actual-sound judgments',
