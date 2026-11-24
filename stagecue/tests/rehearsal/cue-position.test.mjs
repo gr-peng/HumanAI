@@ -8,6 +8,29 @@ import {
   placeCaption,
 } from '../../rehearsal/cue-position.mjs';
 
+test('a crowded voice stack uses the adjacent dock rather than obscuring face, captions or existing cues', () => {
+  assert.equal(
+    placeFaceCues({
+      face: { x: 100, y: 80, width: 110, height: 120 },
+      bounds: { x: 12, y: 65, width: 296, height: 170 },
+      width: 175,
+      height: 125,
+      allowDock: true,
+    }).side,
+    'dock',
+  );
+  assert.equal(
+    placeFaceCues({
+      face: null,
+      bounds: { x: 12, y: 65, width: 296, height: 80 },
+      width: 175,
+      height: 125,
+      allowDock: true,
+    }).side,
+    'dock',
+  );
+});
+
 test('captions use the opposite edge of a low face and dock when both edges are occupied', () => {
   const options = { bounds: { x: 12, y: 65, width: 616, height: 345 }, width: 590, height: 73 };
   const lowFace = { x: 220, y: 260, width: 200, height: 150 };

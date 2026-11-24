@@ -368,6 +368,9 @@ export async function runRehearsalLocalSpeech(context, base) {
     assert.equal(await page.locator('#captionProvider, #language').count(), 0);
     mode = 'fresh';
     await active();
+    await page.waitForFunction(() =>
+      document.querySelector('#speechServiceStatus').textContent.includes('已就绪'),
+    );
     assert.match(await page.locator('#speechServiceStatus').textContent(), /已就绪/);
     await page.locator('#stop').click();
     await finished();
@@ -384,6 +387,10 @@ export async function runRehearsalLocalSpeech(context, base) {
     assert.equal(await page.locator('#captionProvider, #onlineSpeechConsent').count(), 0);
     assert.equal(await page.evaluate(() => window.__localSpeechOnlineStarts), 0);
     assert.equal(await page.locator('#paceCue').isVisible(), false);
+    assert.equal(await page.locator('#sessionState').textContent(), '练习进行中');
+    assert.match(await page.locator('#audioStatus').textContent(), /收音/);
+    await page.locator('#stop').click();
+    await finished();
     assert.deepEqual(errors, []);
     assert.ok(
       await page.evaluate(() =>

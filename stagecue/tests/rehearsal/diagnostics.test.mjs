@@ -361,6 +361,41 @@ test('ASR result age follows completed results, not queue telemetry or browser s
   assert.equal(row.resultAgeMs, null);
 });
 
+test('voice diagnostics preserve the non-silent denominator and unavailable coverage', () => {
+  const args = input();
+  args.session.acousticState = {
+    status: 'pause',
+    remind: false,
+    reason: '停顿中，保留证据',
+    voicedSeconds: 3,
+    analyzedSeconds: 6,
+    coverage: 0.5,
+    silenceSeconds: 1,
+    speechSeconds: 6,
+    confirmationSeconds: 0,
+    changeSeconds: 0,
+    resetReason: null,
+    blockedReasons: [],
+  };
+  let row = diagnosticSnapshot(args).find((item) => item.id === 'voice');
+  assert.equal(row.measurements.coverage, 0.5);
+  assert.equal(row.measurements.analyzedSeconds, 6);
+  assert.equal(row.measurements.silenceSeconds, 1);
+  assert.equal(row.measurements.speechSeconds, 6);
+  args.session.acousticState = {
+    status: 'unavailable',
+    remind: false,
+    reason: '采样缺失',
+    coverage: null,
+    resetReason: 'quality',
+    blockedReasons: ['pitch-quality'],
+  };
+  row = diagnosticSnapshot(args).find((item) => item.id === 'voice');
+  assert.equal(row.measurements.coverage, null);
+  assert.equal(row.acousticResetReason, 'quality');
+  assert.deepEqual(row.acousticBlockedReasons, ['pitch-quality']);
+});
+
 test('history samples changes and one-second intervals without exporting raw landmarks or text', () => {
   const args = input();
   observe(

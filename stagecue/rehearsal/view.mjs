@@ -74,7 +74,12 @@ export function createRehearsalView({
     $('paceCue').hidden = !pace;
     if (pace) $('paceCue').textContent = pace.id === 'fast' ? 'Slow down ↓' : 'Speed up ↑';
     $('smileCue').hidden = !currentFace || !cues.some((cue) => cue.type === 'smile');
-    $('faceCues').hidden = !pace && $('smileCue').hidden;
+    $('toneCue').hidden = !cues.some((cue) => cue.id === 'flat');
+    $('faceCues').hidden = !pace && $('smileCue').hidden && $('toneCue').hidden;
+    const cueDock = $('cueDock'),
+      stack = $('faceCues');
+    if (stack.parentElement === cueDock) $('headCue').parentElement.append(stack);
+    cueDock.hidden = true;
     $('headCue').hidden = !session.headState || !cues.some((cue) => cue.type === 'head');
     // SVG does not reflect .hidden like an HTMLElement; update the attribute.
     $('idealPose').toggleAttribute(
@@ -186,9 +191,16 @@ export function createRehearsalView({
           height: size.height,
           previousSide: cueSide,
           obstacles,
+          allowDock: !$('toneCue').hidden,
         });
-      el.style.left = `${position.x}px`;
-      el.style.top = `${position.y}px`;
+      if (position.side === 'dock') {
+        cueDock.hidden = false;
+        cueDock.append(el);
+        el.style.left = el.style.top = '';
+      } else {
+        el.style.left = `${position.x}px`;
+        el.style.top = `${position.y}px`;
+      }
       el.dataset.placement = position.side;
       cueSide = position.side;
     }

@@ -49,8 +49,8 @@
               <p id="paceEvidence">对照你设置的语速范围。</p>
             </div>
             <div class="coach-channel">
-              <span>TONE · 语调</span><strong id="toneAdvice">等待语音</strong>
-              <p id="toneEvidence">观察音高变化，提示关键词重音。</p>
+              <span>VOICE · 声音变化</span><strong id="toneAdvice">等待语音</strong>
+              <p id="toneEvidence">结合音高、响度与节奏观察近期声音变化。</p>
             </div>
             <div class="coach-channel">
               <span>FLOW · 流畅度</span><strong id="flowAdvice">等待字幕</strong>
@@ -88,6 +88,7 @@
               <div id="faceCues" class="face-cues" hidden>
                 <div id="paceCue" class="body-cue pace-cue" hidden></div>
                 <div id="smileCue" class="body-cue" hidden>试着让表情更生动一点 💡</div>
+                <div id="toneCue" class="body-cue" hidden>试着让声音更有起伏 🎶</div>
               </div>
               <svg id="idealPose" class="ideal-pose" viewBox="0 0 110 170" hidden>
                 <circle cx="55" cy="23" r="13" />
@@ -115,9 +116,10 @@
               ><button id="recalibrate" class="glass-button" disabled>重新校准姿态</button>
             </div>
           </div>
+          <div id="cueDock" class="cue-dock" hidden aria-hidden="true"></div>
           <div id="captionDock" class="caption-dock" hidden></div>
           <p class="overlay-legend">
-            Slow down ↓ 放慢 · Speed up ↑ 加快 · 💡 可选表情变化提示 ·
+            Slow down ↓ 放慢 · Speed up ↑ 加快 · 💡 表情变化 · 🎶 声音变化 ·
             黄色火柴人提示回到自然站姿。不同类型可同时显示。
           </p>
           <div class="transport">
