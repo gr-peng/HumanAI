@@ -134,7 +134,7 @@ export function diagnosticSnapshot({
           ? 'calibrating'
           : 'tracked';
   const faceDetection =
-    !settings.smile && !settings.showDetection && !settings.pace && !inputs.face
+    !settings.smile && !settings.showDetection && !settings.pace && !settings.voice && !inputs.face
       ? 'off'
       : inputState(inputs.face, cameraActive, null, true);
   const current = session.currentCue;
@@ -261,15 +261,29 @@ export function diagnosticSnapshot({
       {
         ...inputs.face?.measurements,
         smile: face?.smile ?? null,
-        remind: !!face?.remind,
-        smileLimit: 0.18,
-        requiredNeutralMs: 2000,
+        ...session.expressionState?.measurements,
+        remind: !!session.expressionState?.remind,
+        lowVariationMs: session.expressionState?.lowVariationMs ?? 0,
       },
       ['smile'],
-      '微笑系数低于 0.18 且连续约 2 秒才产生候选；不判断情绪',
+      session.expressionState?.reason || '等待可靠面部与表情变化证据',
       overlays.smile,
     ),
   ];
+  const faceRow = rows.find((item) => item.id === 'face');
+  if (
+    settings.smile &&
+    session.phase === 'active' &&
+    faceRow.detection === 'tracked' &&
+    !faceRow.displayed &&
+    !faceRow.candidates.length &&
+    !['varied', 'low-variation'].includes(session.expressionState?.status)
+  ) {
+    faceRow.rule = 'unavailable';
+    faceRow.ruleLabel = ruleLabels.unavailable;
+    faceRow.reason = session.expressionState?.reason || '等待可靠面部与表情变化证据';
+    faceRow.expressionStatus = session.expressionState?.status || 'collecting';
+  }
   const paceDetection = session.asrFailed
     ? 'error'
     : soundState !== 'tracked'
@@ -332,7 +346,7 @@ export function diagnosticSnapshot({
       overlays.pace,
     ),
   );
-  const voice = session.voiceWindows.at(-1);
+  const voice = session.acousticState;
   const recentIssues = session.issues.filter(
     (issue) => now - issue.endTime <= 25 && !issue.feedback,
   ).length;
@@ -341,11 +355,11 @@ export function diagnosticSnapshot({
       ? soundState
       : recentIssues
         ? 'tracked'
-        : !voice
+        : !voice || ['off', 'collecting'].includes(voice.status)
           ? 'collecting'
-          : now - voice.end > 15
+          : voice.status === 'stale'
             ? 'stale'
-            : voice.rangeSemitones === null
+            : ['unavailable', 'soft', 'pause'].includes(voice.status)
               ? 'missing'
               : 'tracked';
   rows.push(
@@ -357,16 +371,40 @@ export function diagnosticSnapshot({
       settings.voice,
       {
         ...inputs.audio?.measurements,
-        rangeSemitones: voice?.rangeSemitones ?? null,
-        voicedFrames: voice?.voicedFrames ?? 0,
+        rangeSemitones: voice?.pitchRange ?? null,
+        levelRangeDb: voice?.levelRange ?? null,
+        rhythmCv: voice?.rhythmCv ?? null,
+        voicedSeconds: voice?.voicedSeconds ?? 0,
+        coverage: voice?.coverage ?? null,
+        analyzedSeconds: voice?.analyzedSeconds ?? 0,
+        silenceSeconds: voice?.silenceSeconds ?? 0,
+        speechSeconds: voice?.speechSeconds ?? 0,
+        confirmationSeconds: voice?.confirmationSeconds ?? 0,
+        changeSeconds: voice?.changeSeconds ?? 0,
         acousticEndSeconds: voice?.end ?? null,
         recentIssues,
       },
       ['flat', 'fluency'],
-      '语调候选需要连续两个有效片段音高变化少于 2 半音；流畅度候选依赖已识别文字',
+      voice?.reason || '等待连续声学依据；流畅度候选依赖已识别文字',
       overlays.voice,
     ),
   );
+  const voiceRow = rows.find((item) => item.id === 'voice');
+  voiceRow.acousticStatus = voice?.status ?? 'collecting';
+  voiceRow.acousticResetReason = voice?.resetReason ?? null;
+  voiceRow.acousticBlockedReasons = [...(voice?.blockedReasons ?? [])];
+  if (
+    settings.voice &&
+    session.phase === 'active' &&
+    voice &&
+    !voiceRow.displayed &&
+    !voiceRow.candidates.length &&
+    ['collecting', 'soft', 'pause', 'unavailable', 'stale'].includes(voice.status)
+  ) {
+    voiceRow.rule = 'unavailable';
+    voiceRow.ruleLabel = ruleLabels.unavailable;
+    voiceRow.reason = voice.reason;
+  }
   let asrDetection = inputState(inputs.asr, audioActive, session.deviceStates.audio);
   if (asrDetection === 'tracked' && age(inputs.asr) === null) asrDetection = 'collecting';
   const { resultAt, ...asrMeasurements } = inputs.asr?.measurements || {};

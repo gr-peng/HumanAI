@@ -50,7 +50,10 @@ const metric = (rate) => ({
 const fast = metric(200);
 const slow = metric(90);
 const normal = metric(140);
-const face = { status: 'active', remind: true, smile: 0.1 };
+const face = {
+  status: 'active',
+  expression: { status: 'low-variation', remind: true, lowVariationMs: 9000 },
+};
 const head = {
   id: 'head',
   type: 'head',
@@ -170,12 +173,12 @@ test('different cue types coexist, with one candidate per type and no extra dela
     settings: { ...settings, timer: true },
     extraCandidates: [
       head,
-      { id: 'flat', type: 'voice', priority: 2, title: '重音变化', evidence: '两段平坦' },
+      { id: 'flat', type: 'voice', priority: 2, title: '声音变化', evidence: '连续声学已确认' },
       { id: 'fluency', type: 'voice', priority: 1, title: '短暂停顿', evidence: '重复候选' },
     ],
   };
-  assert.deepEqual(ids(update(policy, 269, overrides)), ['head', 'smile']);
-  assert.deepEqual(ids(update(policy, 271, overrides)), ['fast', 'flat', 'sway', 'time']);
+  assert.deepEqual(ids(update(policy, 269, overrides)), ['flat', 'head', 'smile']);
+  assert.deepEqual(ids(update(policy, 271, overrides)), ['fast', 'sway', 'time']);
   assert.deepEqual(ids(policy.active), ['fast', 'flat', 'head', 'smile', 'sway', 'time']);
   assert.equal(new Set(policy.active.map((cue) => cue.type)).size, policy.active.length);
 });
@@ -184,7 +187,10 @@ test('face advice is independent of body tracking and is removed on recovery or 
   const policy = new CuePolicy();
   assert.deepEqual(ids(update(policy, 0, { pace: null, pose: null, face })), ['smile']);
   assert.deepEqual(ids(policy.active), ['smile']);
-  update(policy, 1, { pace: null, face: { ...face, remind: false, smile: 0.5 } });
+  update(policy, 1, {
+    pace: null,
+    face: { ...face, expression: { status: 'varied', remind: false } },
+  });
   assert.deepEqual(policy.active, []);
   update(policy, 2, { pace: null, face });
   assert.deepEqual(ids(policy.active), ['smile']);
@@ -427,4 +433,50 @@ test('raw silence also vetoes first display of a slow cue while its candidate is
     ['slow'],
     'already displayed advice keeps the existing brief-pause behavior',
   );
+});
+
+test('three-second repeat recording changes history only, with no periodic records during a continuing cue', () => {
+  const policies = [new CuePolicy(), new CuePolicy()],
+    histories = [[], []];
+  const tick = (now, present = true, enabled = true) => {
+    const views = policies.map((policy, i) => {
+      const events = update(policy, now, {
+        settings: { ...settings, pace: false, cooldown: i === 0 ? 3 : 20 },
+        enabled,
+        extraCandidates: present ? [head] : [],
+      });
+      histories[i].push(...events.map((event) => event.time));
+      return { active: policy.active, decisions: policy.decisions };
+    });
+    assert.deepEqual(views[0], views[1], 'record interval must not change display decisions');
+  };
+  tick(0);
+  tick(1);
+  tick(2, false);
+  tick(2.999);
+  assert.deepEqual(
+    histories,
+    [[0], [0]],
+    'less than three seconds suppresses only the repeated record',
+  );
+  tick(2.9995, false);
+  tick(3);
+  tick(6);
+  assert.deepEqual(
+    histories,
+    [[0, 3], [0]],
+    'three seconds admits a new episode, not a periodic record',
+  );
+  tick(7, true, false);
+  tick(7.5);
+  for (const policy of policies) policy.snooze(8);
+  tick(8);
+  tick(37.99);
+  tick(38);
+  tick(39, false);
+  tick(40);
+  assert.deepEqual(histories, [
+    [0, 3, 40],
+    [0, 40],
+  ]);
 });

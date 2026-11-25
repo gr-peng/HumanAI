@@ -12,6 +12,7 @@ __pycache__/
 *.part
 .env
 .env.*
+!/.env.example
 *.pem
 *.key
 node_modules/

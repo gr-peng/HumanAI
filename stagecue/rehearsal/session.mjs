@@ -3,6 +3,8 @@ import { CuePolicy } from './cues.mjs';
 import { HeadCoach, ScriptGuide } from './coaching.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { StanceTracker } from './stance.mjs';
+import { ExpressionCoach } from './expression.mjs';
+import { AcousticCoach } from './acoustics.mjs';
 
 // State for one rehearsal page. Device handles and DOM elements stay in the entry/view.
 export function createRehearsalState() {
@@ -32,11 +34,16 @@ export function createRehearsalState() {
     head: new HeadCoach(),
     headState: null,
     reference: new ScriptGuide(),
+    emphasis: null,
+    scriptName: '',
     issues: [],
     liveIssues: [],
-    voiceWindows: [],
+    acoustics: new AcousticCoach(),
+    acousticState: { status: 'off', remind: false },
     lastPoints: null,
     faceState: { status: 'off' },
+    expression: new ExpressionCoach(),
+    expressionState: { status: 'off' },
     faceFailed: false,
     localMode: false,
     asrFailed: false,
@@ -48,7 +55,7 @@ export function createRehearsalState() {
 }
 
 // Preserve the original per-round reset list: device lifecycle is coordinated by app.mjs.
-export function resetRehearsalState(session, settings, script) {
+export function resetRehearsalState(session, settings, script, prepared = {}) {
   session.startTime = null;
   session.endTime = 0;
   session.startedAt = null;
@@ -70,11 +77,16 @@ export function resetRehearsalState(session, settings, script) {
   session.headState = null;
   session.issues = [];
   session.liveIssues = [];
-  session.voiceWindows = [];
+  session.acoustics = new AcousticCoach();
+  session.acousticState = { status: 'off', remind: false };
   session.reference = new ScriptGuide(script, settings.language);
+  session.emphasis = prepared.emphasis || null;
+  session.scriptName = prepared.name || '';
   session.faceFailed = false;
   session.lastPoints = null;
   session.faceState = { status: 'off' };
+  session.expression = new ExpressionCoach();
+  session.expressionState = { status: 'off' };
   session.voiceActive = false;
   session.asrFailed = false;
   session.captionResults = new Map();
@@ -99,8 +111,10 @@ export function sessionReport(session) {
     settings: session.settingsHistory,
     segments: session.pace.segments,
     captions: [...session.captionResults.values()],
-    script: session.reference.describe(),
+    script: { ...session.reference.describe(), name: session.scriptName },
     scriptAlignments: session.reference.snapshots(),
+    emphasis: session.emphasis,
+    voiceAnalysis: { rule: 'voice-variation-v2', evidenceRetentionSeconds: 120 },
     cues: session.cues,
     issues: session.issues,
     metrics: session.metricHistory,
@@ -119,7 +133,8 @@ export function sessionReport(session) {
       'Partial syllables may be omitted by ASR',
       'Script alignment compares words, not intended meaning or pronunciation',
       'Missing word times remain null; token starts do not provide word ends',
-      'Rule-based geometry and optional smile coefficients; not an emotion assessment',
+      'Temporal face variation from reliable video, independent of speech or microphone state; not emotion or speaking-intent assessment',
+      'Voice variation uses local periodicity, envelope and rhythm estimates; not semantic emphasis or a speech-quality score',
       'No raw audio or video included',
     ],
   };

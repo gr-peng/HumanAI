@@ -424,30 +424,6 @@
   padding-bottom: 9px;
 }
 
-.cooldown-label {
-  font-size: 11px;
-  display: flex;
-  justify-content: space-between;
-  margin-top: 20px;
-}
-
-.cooldown-label output {
-  color: var(--green);
-}
-
-.slider {
-  width: 100%;
-  accent-color: var(--green);
-  height: 4px;
-  margin: 17px 0 5px;
-}
-
-.settings-note {
-  font-size: 10px;
-  color: #9aa38f;
-  margin-bottom: 0;
-}
-
 .cue-card {
   background: #e7edda;
   border: 1px solid #d7e1c3;

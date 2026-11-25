@@ -7,10 +7,20 @@ import { chromium } from 'playwright';
 import { runRehearsalFlow } from '../stagecue/tests/rehearsal/flow.browser.mjs';
 import { runRehearsalDiagnostics } from '../stagecue/tests/rehearsal/diagnostics.browser.mjs';
 import { runRehearsalCues } from '../stagecue/tests/rehearsal/cues.browser.mjs';
+import {
+  runRehearsalAcoustics,
+  runRehearsalVoiceLayout,
+} from '../stagecue/tests/rehearsal/acoustics.browser.mjs';
+import { runRehearsalCameraLifecycle } from '../stagecue/tests/rehearsal/camera-lifecycle.browser.mjs';
 import { runRehearsalLocalSpeech } from '../stagecue/tests/rehearsal/local-speech.browser.mjs';
 import { runRehearsalAudioClock } from '../stagecue/tests/rehearsal/audio-clock.browser.mjs';
 import { runRehearsalCaptionLayout } from '../stagecue/tests/rehearsal/caption-layout.browser.mjs';
 import { runRehearsalScript } from '../stagecue/tests/rehearsal/script.browser.mjs';
+import {
+  runRehearsalEmphasis,
+  runRehearsalEmphasisFlow,
+  runRehearsalImportRace,
+} from '../stagecue/tests/rehearsal/emphasis.browser.mjs';
 import { runRehearsalLiveMarks } from '../stagecue/tests/rehearsal/live-marks.browser.mjs';
 import {
   runRehearsalPace,
@@ -118,14 +128,19 @@ try {
         await page.locator('#help').click();
         assert.equal(await page.locator('dialog[open]').count(), 1);
         await page.keyboard.press('Escape');
-        await page.locator('#loadDemoScript').click();
-        assert.match(await page.locator('#referenceScript').inputValue(), /Hello/);
-        assert.equal(await page.locator('#language, #captionProvider').count(), 0);
-        assert.match(
-          await page.locator('#sessionSettings').textContent(),
-          /英文.*本机英文流式字幕/,
+        assert.equal(
+          await page
+            .locator(
+              '#language, #captionProvider, #referenceScript, #loadDemoScript, #captionSetting, #speechServiceStatus',
+            )
+            .count(),
+          0,
         );
-        report.checks.push('help, demo script and fixed English rehearsal language');
+        assert.equal(await page.locator('#scriptFile').count(), 1);
+        assert.equal(await page.locator('#goalSmile').isChecked(), true);
+        report.checks.push(
+          'help, file-only script preparation, default expression and fixed English rehearsal',
+        );
       }
       await page.close();
     }
@@ -171,6 +186,12 @@ try {
     report.checks.push(...(await runRehearsalDiagnostics(context, base, output)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalCues(context, base, output)));
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
+    report.checks.push(...(await runRehearsalAcoustics(context, base, output)));
+    report.checks.push(...(await runRehearsalVoiceLayout(context, base, output)));
+  }
+  if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
+    report.checks.push(...(await runRehearsalCameraLifecycle(context, base)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalLocalSpeech(context, base)));
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
@@ -184,6 +205,9 @@ try {
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1') {
     const before = report.failedRequests.length;
     report.checks.push(...(await runRehearsalScript(context, base)));
+    report.checks.push(...(await runRehearsalEmphasis(context, base, output)));
+    report.checks.push(...(await runRehearsalEmphasisFlow(context, base)));
+    report.checks.push(...(await runRehearsalImportRace(context, base)));
     const expected = report.failedRequests
       .slice(before)
       .filter(
@@ -196,6 +220,15 @@ try {
       'script import regression exercises one malformed DOCX response',
     );
     report.failedRequests.splice(report.failedRequests.indexOf(expected[0]), 1);
+    const incomplete = report.failedRequests
+      .slice(before)
+      .filter((request) => request.url === '/api/rehearsal/emphasis' && request.status === 502);
+    assert.equal(
+      incomplete.length,
+      1,
+      'emphasis regression exercises an explicitly truncated response',
+    );
+    report.failedRequests.splice(report.failedRequests.indexOf(incomplete[0]), 1);
   }
   if (rehearsalOnly || process.env.STAGECUE_SMOKE_PAGES_ONLY !== '1')
     report.checks.push(...(await runRehearsalLiveMarks(context, base)));

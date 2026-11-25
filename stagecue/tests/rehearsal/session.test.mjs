@@ -23,6 +23,8 @@ test('the rehearsal clock starts with the first device and freezes during final 
 test('a new round clears analysis without resetting device ownership or cancellation generation', () => {
   const session = createRehearsalState();
   const firstPace = session.pace;
+  const firstExpression = session.expression;
+  const firstAcoustics = session.acoustics;
   session.generation = 4;
   session.localMode = true;
   session.deviceStates.audio = 'active';
@@ -30,7 +32,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.issues.push({ type: 'repeat', time: 3 });
   session.liveIssues.push({ type: 'repeat', provisional: true, observedAt: 3 });
   session.metricHistory.push({ time: 1, rate: 200 });
-  session.voiceWindows.push({ rangeSemitones: 1 });
+  session.acousticState = { status: 'low-variation', remind: true };
   session.poseState = { calibrated: true };
   session.headState = { ready: true };
   session.faceFailed = true;
@@ -38,6 +40,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   session.lastPoints = [{ x: 0.4, y: 0.3 }];
   session.faceState = { status: 'active', points: [{ x: 0.4, y: 0.3 }] };
   session.voiceActive = true;
+  session.expressionState = { status: 'low-variation', remind: true };
   session.asrFailed = true;
   session.captionResults.set('old', { state: 'partial', text: 'old round' });
   session.diagnostics.inputs.pose = { points: session.lastPoints };
@@ -50,7 +53,7 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.reference.language, 'chinese');
   assert.equal(session.reference.script.map((token) => token.text).join(''), '今天分享一个想法');
   assert.deepEqual(session.settingsHistory, [{ time: 0, ...settings }]);
-  for (const key of ['cues', 'issues', 'liveIssues', 'metricHistory', 'voiceWindows']) {
+  for (const key of ['cues', 'issues', 'liveIssues', 'metricHistory']) {
     assert.deepEqual(session[key], []);
   }
   assert.equal(session.poseState, null);
@@ -60,6 +63,11 @@ test('a new round clears analysis without resetting device ownership or cancella
   assert.equal(session.lastPoints, null);
   assert.deepEqual(session.faceState, { status: 'off' });
   assert.equal(session.voiceActive, false);
+  assert.deepEqual(session.expressionState, { status: 'off' });
+  assert.notEqual(session.expression, firstExpression);
+  assert.notEqual(session.acoustics, firstAcoustics);
+  assert.deepEqual(session.acousticState, { status: 'off', remind: false });
+  assert.equal(session.acoustics.frames.length, 0);
   assert.equal(session.asrFailed, false);
   assert.equal(session.captionResults.size, 0);
   assert.deepEqual(session.diagnostics.inputs, {});
@@ -90,6 +98,8 @@ test('session v4 export identifies supported pace intervals while preserving fin
     'captions',
     'script',
     'scriptAlignments',
+    'emphasis',
+    'voiceAnalysis',
     'cues',
     'issues',
     'metrics',

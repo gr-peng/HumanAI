@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PaceTracker } from '../../rehearsal/tracking.mjs';
 import {
   LocalSpeech,
   StreamingResampler,
@@ -23,6 +24,72 @@ const event = (sessionId, revision, state = 'partial') => ({
     { text: 'hello', start: 2.02, end: null, timingSource: 'zipformer-token-start' },
     { text: 'world', start: 2.12, end: null, timingSource: 'zipformer-token-start' },
   ],
+});
+
+test('late ASR readiness uses the accepted sample offset but preserves the original pace denominator', async () => {
+  const calls = [],
+    gaps = [],
+    pace = new PaceTracker();
+  let ready;
+  const client = new LocalSpeech({
+    onEvent() {},
+    onStatus() {},
+    onProgress: (p) => pace.progress(p),
+    onGap: (gap) => {
+      gaps.push(gap);
+      pace.invalidate(gap);
+    },
+    fetchImpl: async (url, options) => {
+      if (url.endsWith('/status'))
+        return new Promise((resolve) => {
+          ready = () => resolve(response({ state: 'ready' }));
+        });
+      calls.push({ action: url.split('/').at(-1), ...JSON.parse(options.body) });
+      return response({ events: [] });
+    },
+  });
+  const prepared = client.prepare();
+  pace.progress({ audioOrigin: 2, capturedEnd: 7, processedEnd: 2 });
+  client.feed(new Float32Array(16000), { sampleRate: 16000, startSample: 0, audioOrigin: 2 });
+  assert.equal(client.buffered, 0, 'preparation does not buffer raw audio');
+  ready();
+  await prepared;
+  client.feed(new Float32Array(6400), { sampleRate: 16000, startSample: 80000, audioOrigin: 2 });
+  await client.finish();
+  assert.equal(calls.find((c) => c.action === 'start').audioOrigin, 7);
+  assert.deepEqual(
+    calls.filter((c) => c.action === 'audio').map((c) => c.startSample),
+    [0, 3200],
+  );
+  assert.deepEqual(
+    gaps.map(({ start, end }) => ({ start, end })),
+    [{ start: 2, end: 7 }],
+  );
+  assert.equal(pace.audioOrigin, 2);
+  assert.equal(pace.capturedEnd, 7.4);
+  assert.equal(pace.summary().duration, 5.4);
+});
+
+test('finishing while ASR is preparing cancels preparation and rejects its late response', async () => {
+  let ready;
+  const statuses = [];
+  const client = new LocalSpeech({
+    onEvent() {},
+    onStatus: (...s) => statuses.push(s),
+    fetchImpl: async () =>
+      new Promise((resolve) => {
+        ready = () => resolve(response({ state: 'ready' }));
+      }),
+  });
+  const preparing = client.prepare().catch((e) => e);
+  assert.deepEqual(await client.finish(), { incomplete: true });
+  ready();
+  assert.equal((await preparing).name, 'AbortError');
+  assert.equal(client.active, false);
+  assert.equal(
+    statuses.some(([s]) => s === 'active'),
+    false,
+  );
 });
 
 test('streaming resampling keeps 44.1 kHz positions across unequal worklet blocks', () => {

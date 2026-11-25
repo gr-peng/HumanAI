@@ -38,6 +38,7 @@ const models = `
     static FACE_LANDMARKS_RIGHT_IRIS=[{start:6,end:7}];
     detectForVideo(source) {
       checkFrame(source);
+      window.__diagnosticStub.faceFrames++;
       if (window.__diagnosticStub.faceError) throw new Error('scripted face failure');
       if (window.__diagnosticStub.faceMissing) return {faceLandmarks:[],faceBlendshapes:[]};
       return {faceLandmarks:[[[.29,.15],[.47,.15],[.47,.36],[.29,.36],[.32,.24],[.35,.24],
@@ -86,6 +87,31 @@ async function reportDownload(page) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+async function assertPoseFailureIsolation(page) {
+  await page.locator('[data-module="pose"][data-detection="error"]').waitFor();
+  await page.locator('[data-module="head"][data-detection="error"]').waitFor();
+  await page.locator('[data-module="face"][data-detection="tracked"]').waitFor();
+  const frames = await page.evaluate(() => window.__diagnosticStub.faceFrames);
+  await page.waitForFunction((before) => window.__diagnosticStub.faceFrames > before, frames);
+  assert.equal(await page.locator('#sessionState').textContent(), '练习进行中');
+  assert.equal(
+    await page
+      .locator('#cameraVideo')
+      .evaluate(
+        (video) =>
+          !!video.srcObject &&
+          !video.paused &&
+          video.srcObject.getTracks().every((track) => track.readyState === 'live'),
+      ),
+    true,
+    'Pose failure must not stop the shared camera or preview',
+  );
+  const count = await pixels(page);
+  assert.ok(count.green === 0 && count.blue > 20, 'Face keeps updating without stale body points');
+  await page.locator('#detectionFailure').waitFor({ state: 'visible' });
+  assert.match(await page.locator('#detectionFailure').textContent(), /身体检测失败/);
+}
+
 export async function runRehearsalDiagnostics(context, base, output) {
   const page = await context.newPage(),
     errors = [];
@@ -100,6 +126,7 @@ export async function runRehearsalDiagnostics(context, base, output) {
       faceError: false,
       poseError: false,
       poseStartupError: false,
+      faceFrames: 0,
     };
   });
   await page.route('**/shared/runtime/models.mjs', (route) =>
@@ -112,7 +139,8 @@ export async function runRehearsalDiagnostics(context, base, output) {
     await page.locator('#goalPose').uncheck();
     await page.locator('#goalHead').uncheck();
     await page.locator('#goalTime').uncheck();
-    assert.equal(await page.locator('#goalSmile').isChecked(), false);
+    assert.equal(await page.locator('#goalSmile').isChecked(), true);
+    await page.locator('#goalSmile').uncheck();
     await page.locator('#showDetections').check();
     await page.locator('#detectionDetails').evaluate((details) => {
       details.open = true;
@@ -305,8 +333,8 @@ export async function runRehearsalDiagnostics(context, base, output) {
       'new round must not retain prior failure history',
     );
 
-    // Failure of the only device auto-stops the round. The original cause must
-    // survive stop() publishing normal off states during cleanup.
+    // Pose inference failure clears only body/head evidence. Camera and Face
+    // remain usable even with microphone disabled, so the round must continue.
     await page.evaluate(() => {
       window.__diagnosticStub.faceMissing = false;
       window.__diagnosticStub.poseMissing = false;
@@ -316,12 +344,7 @@ export async function runRehearsalDiagnostics(context, base, output) {
     await page.evaluate(() => {
       window.__diagnosticStub.poseError = true;
     });
-    await page.waitForFunction(
-      () => document.querySelector('#sessionState').textContent === '这一轮已完成',
-    );
-    await page.locator('#detectionFailure').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#detectionFailure').textContent(), /身体检测失败/);
-    await waitForPaint(page, false);
+    await assertPoseFailureIsolation(page);
     const failed = await reportDownload(page);
     assert.ok(
       failed.failures.some(
@@ -329,19 +352,19 @@ export async function runRehearsalDiagnostics(context, base, output) {
           failure.kind === 'pose' && /scripted pose inference failure/.test(failure.message),
       ),
     );
+    assert.ok(!failed.failures.some((failure) => failure.kind === 'face'));
+    await page.locator('#stop').click();
+    await page.locator('#review').waitFor({ state: 'visible' });
+    await waitForPaint(page, false);
 
-    // A rejected model load never starts capture, yet must remain diagnosable
-    // and exportable after the application returns to idle.
+    // Pose load failure also leaves capture and Face running; the new round's
+    // diagnostics must contain this failure without retaining the prior one.
     await page.evaluate(() => {
       window.__diagnosticStub.poseError = false;
       window.__diagnosticStub.poseStartupError = true;
     });
     await page.locator('#start').click();
-    await page.waitForFunction(
-      () => document.querySelector('#sessionState').textContent === '准备开始',
-    );
-    await page.locator('#detectionFailure').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#detectionFailure').textContent(), /身体检测失败/);
+    await assertPoseFailureIsolation(page);
     assert.equal(await page.locator('#exportDiagnostics').isEnabled(), true);
     const startup = await reportDownload(page);
     assert.ok(
@@ -354,6 +377,37 @@ export async function runRehearsalDiagnostics(context, base, output) {
       !startup.failures.some((failure) => /inference failure/.test(failure.message)),
       'startup attempt must begin a fresh failure history',
     );
+    assert.ok(!startup.failures.some((failure) => failure.kind === 'face'));
+    await page.locator('#stop').click();
+    await page.locator('#review').waitFor({ state: 'visible' });
+    await waitForPaint(page, false);
+    assert.equal(
+      await page.evaluate(() =>
+        window.__smokeStreams.flatMap((s) => s.getTracks()).every((t) => t.readyState === 'ended'),
+      ),
+      true,
+      'stopping after either Pose failure still releases all capture tracks',
+    );
+
+    // Actual loss of the last capture device still auto-stops the round.
+    await page.evaluate(() => {
+      window.__diagnosticStub.poseStartupError = false;
+    });
+    await page.locator('#start').click();
+    await page.locator('[data-module="face"][data-detection="tracked"]').waitFor();
+    await waitForPaint(page, true);
+    count = await pixels(page);
+    assert.ok(count.green > 100 && count.blue > 20, 'restart restores both model pipelines');
+    await page.locator('#cameraVideo').evaluate((video) => {
+      video.srcObject.getTracks()[0].dispatchEvent(new Event('ended'));
+    });
+    await page.waitForFunction(
+      () => document.querySelector('#sessionState').textContent === '这一轮已完成',
+    );
+    await page.locator('#detectionFailure').waitFor({ state: 'visible' });
+    await waitForPaint(page, false);
+    const disconnected = await reportDownload(page);
+    assert.ok(disconnected.failures.some((failure) => /摄像头已断开/.test(failure.message)));
     assert.deepEqual(errors, []);
     assert.equal(
       await page.evaluate(() =>
@@ -367,7 +421,8 @@ export async function runRehearsalDiagnostics(context, base, output) {
       'missing landmarks, face failure, stop/restart and released synthetic capture',
       'diagnostic export with timestamps, states and no media/landmark/transcript payload',
       'stale paused-video observations clear canvas and recover on playback',
-      'auto-stop and startup failures remain visible and exportable after cleanup',
+      'Pose load/inference failures preserve live camera and Face while body/head report failure',
+      'stop/restart releases failed pipelines; actual camera disconnection auto-stops and preserves diagnostics',
     ];
   } catch (error) {
     await page.screenshot({

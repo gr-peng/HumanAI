@@ -38,6 +38,26 @@ test('available observations distinguish reminder state without changing the und
   );
 });
 
+test('a tracked face still needs reliable temporal expression evidence', () => {
+  const row = {
+    id: 'face',
+    detection: 'tracked',
+    rule: 'unavailable',
+    displayed: false,
+    reason: '等待可靠面部与表情变化证据',
+  };
+  assert.deepEqual(detectionPresentation({ ...row, expressionStatus: 'collecting' }), {
+    state: '数据不足',
+    reason: row.reason,
+  });
+  assert.equal(
+    detectionPresentation({ ...row, expressionStatus: 'unavailable' }).state,
+    '暂无法判断',
+  );
+  assert.equal(detectionPresentation({ ...row, rule: 'off' }).state, '提醒未开启');
+  assert.equal(detectionPresentation({ ...row, rule: 'unmet' }).state, '未触发提醒');
+});
+
 test('text candidates cannot make unavailable pitch appear untriggered or hide reminder state', () => {
   const row = {
     id: 'voice',

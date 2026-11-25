@@ -12,6 +12,176 @@ export const $ = (id) => document.getElementById(id);
 export const format = (t) =>
   `${String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
+export function createEmphasisView() {
+  const source = $('emphasisSource'),
+    card = $('emphasisCard'),
+    home = card.parentElement;
+  let shownText = null,
+    shownResult = null,
+    selected = null;
+  const labels = { stress: '重读与弱读', intonation: '本句语调', rhythm: '本句节奏' };
+  const node = (tag, text, className) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (className) el.className = className;
+    return el;
+  };
+  function close(returnFocus = false) {
+    const trigger = selected;
+    selected?.setAttribute('aria-expanded', 'false');
+    selected?.removeAttribute('aria-describedby');
+    selected = null;
+    card.hidden = true;
+    card.classList.remove('inline');
+    home.append(card);
+    if (returnFocus) trigger?.focus({ preventScroll: true });
+  }
+  function position() {
+    if (!selected || card.hidden) return;
+    const bounds = source.getBoundingClientRect(),
+      target = selected.getBoundingClientRect();
+    // A tall inline card is part of the same scrollable text. Keep it readable
+    // while its trigger scrolls away; removing it on every scroll would jump.
+    if (card.classList.contains('inline')) {
+      const content = card.getBoundingClientRect();
+      if (content.bottom <= bounds.top || target.top >= bounds.bottom) close();
+      return;
+    }
+    if (target.bottom <= bounds.top || target.top >= bounds.bottom) {
+      close();
+      return;
+    }
+    card.classList.remove('inline');
+    card.style.width = Math.min(290, source.clientWidth - 16) + 'px';
+    const height = card.offsetHeight;
+    const above = target.top - bounds.top - 8,
+      below = bounds.bottom - target.bottom - 8;
+    if (height > Math.max(above, below)) {
+      card.classList.add('inline');
+      card.style.left = card.style.top = '';
+      return;
+    }
+    card.style.left =
+      clamp(target.left - bounds.left, 6, source.clientWidth - card.offsetWidth - 8) + 'px';
+    card.style.top =
+      (below >= height
+        ? target.bottom - bounds.top + source.scrollTop + 6
+        : target.top - bounds.top + source.scrollTop - height - 6) + 'px';
+  }
+  function choose(button, quote, advice) {
+    close();
+    selected = button;
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-describedby', 'emphasisCard');
+    $('emphasisQuote').textContent = quote;
+    $('emphasisAdvice').replaceChildren(
+      ...advice.map((suggestion) => {
+        const group = node('span', '', 'emphasis-card-group');
+        group.dataset.kind = suggestion.kind;
+        group.append(
+          node('strong', labels[suggestion.kind]),
+          node('span', '理由：' + suggestion.reason),
+          node('span', '可尝试：' + suggestion.delivery, 'emphasis-delivery'),
+        );
+        return group;
+      }),
+    );
+    button.after(card);
+    card.hidden = false;
+    position();
+  }
+  $('closeEmphasis').onclick = () => close(true);
+  source.addEventListener('scroll', position);
+  home.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selected) {
+      event.preventDefault();
+      close(true);
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (selected && !card.contains(event.target) && !selected.contains(event.target)) close();
+  });
+  new ResizeObserver(() => {
+    card.classList.remove('inline');
+    position();
+  }).observe(source);
+  function render(coach) {
+    const suggestions = coach.result?.suggestions || [];
+    const stressCount = suggestions.filter((s) => s.kind === 'stress').length;
+    const sentenceCount = suggestions.length - stressCount;
+    const messages = {
+      'no-script': '可选讲稿；也可直接开始脱稿练习。',
+      ready: '准备分析讲稿…',
+      loading: '正在逐句生成表达建议，可直接开始练习。',
+    };
+    const message =
+      coach.status === 'complete'
+        ? (suggestions.length
+            ? `${stressCount}处重弱读 · ${sentenceCount}条语调/节奏建议`
+            : '未生成具体表达建议；你仍可自主选择读法。') +
+          (coach.result.rejected
+            ? ' ' + coach.result.rejected + '条引用或重复建议未通过校验。'
+            : '')
+        : messages[coach.status] || coach.message;
+    if ($('emphasisStatus').textContent !== message) $('emphasisStatus').textContent = message;
+    if (shownText === coach.text && shownResult === coach.result) return;
+    const top = shownText === coach.text ? source.scrollTop : 0;
+    close();
+    shownText = coach.text;
+    shownResult = coach.result;
+    const content = document.createDocumentFragment();
+    let cursor = 0;
+    for (const sentence of coach.result?.sentences || []) {
+      content.append(document.createTextNode(coach.text.slice(cursor, sentence.start)));
+      const row = node('span', '', 'emphasis-sentence');
+      row.dataset.sentenceId = sentence.id;
+      const advice = suggestions.filter((s) => s.sentenceId === sentence.id);
+      const sentenceAdvice = advice
+        .filter((s) => s.kind !== 'stress')
+        .sort((a, b) => (a.kind === 'intonation' ? -1 : b.kind === 'intonation' ? 1 : 0));
+      let at = sentence.start;
+      for (const suggestion of advice.filter((s) => s.kind === 'stress')) {
+        row.append(document.createTextNode(coach.text.slice(at, suggestion.script.start)));
+        const button = node('button', suggestion.script.text, 'emphasis-mark');
+        button.type = 'button';
+        button.dataset.focusId = suggestion.id;
+        button.setAttribute('aria-expanded', 'false');
+        button.setAttribute('aria-controls', 'emphasisCard');
+        button.setAttribute('aria-label', suggestion.script.text + '，查看重弱读与本句建议');
+        button.onclick = () =>
+          choose(button, suggestion.script.text, [suggestion, ...sentenceAdvice]);
+        row.append(button);
+        at = suggestion.script.end;
+      }
+      row.append(document.createTextNode(coach.text.slice(at, sentence.end)));
+      if (sentenceAdvice.length) {
+        // A CSS label keeps controls out of the original text and copied script.
+        const button = node('button', '', 'emphasis-sentence-button');
+        button.type = 'button';
+        button.dataset.label = sentenceAdvice
+          .map((s) => (s.kind === 'rhythm' ? '节奏' : '语调'))
+          .join('·');
+        button.setAttribute('aria-expanded', 'false');
+        button.setAttribute('aria-controls', 'emphasisCard');
+        button.setAttribute(
+          'aria-label',
+          '查看本句' + button.dataset.label + '建议：' + sentence.text,
+        );
+        button.onclick = () => choose(button, sentence.text, sentenceAdvice);
+        row.append(button);
+      }
+      content.append(row);
+      cursor = sentence.end;
+    }
+    content.append(document.createTextNode(coach.text.slice(cursor)));
+    if (!coach.text)
+      content.append(node('p', '导入英文 TXT 或 DOCX，原稿会显示在这里。', 'small-muted'));
+    source.replaceChildren(content);
+    source.scrollTop = top;
+  }
+  return { render };
+}
+
 // Rehearsal-only presentation. It reads the current session and device state;
 // acquisition, cancellation, cue scheduling and session transitions remain in app.mjs.
 export function createRehearsalView({
@@ -74,7 +244,12 @@ export function createRehearsalView({
     $('paceCue').hidden = !pace;
     if (pace) $('paceCue').textContent = pace.id === 'fast' ? 'Slow down ↓' : 'Speed up ↑';
     $('smileCue').hidden = !currentFace || !cues.some((cue) => cue.type === 'smile');
-    $('faceCues').hidden = !pace && $('smileCue').hidden;
+    $('toneCue').hidden = !cues.some((cue) => cue.id === 'flat');
+    $('faceCues').hidden = !pace && $('smileCue').hidden && $('toneCue').hidden;
+    const cueDock = $('cueDock'),
+      stack = $('faceCues');
+    if (stack.parentElement === cueDock) $('headCue').parentElement.append(stack);
+    cueDock.hidden = true;
     $('headCue').hidden = !session.headState || !cues.some((cue) => cue.type === 'head');
     // SVG does not reflect .hidden like an HTMLElement; update the attribute.
     $('idealPose').toggleAttribute(
@@ -186,9 +361,16 @@ export function createRehearsalView({
           height: size.height,
           previousSide: cueSide,
           obstacles,
+          allowDock: !$('toneCue').hidden,
         });
-      el.style.left = `${position.x}px`;
-      el.style.top = `${position.y}px`;
+      if (position.side === 'dock') {
+        cueDock.hidden = false;
+        cueDock.append(el);
+        el.style.left = el.style.top = '';
+      } else {
+        el.style.left = `${position.x}px`;
+        el.style.top = `${position.y}px`;
+      }
       el.dataset.placement = position.side;
       cueSide = position.side;
     }
@@ -207,6 +389,8 @@ export function createRehearsalView({
           ? '正在完成识别…'
           : '■ 结束练习';
     $('sessionSettings').disabled = busy;
+    $('scriptControls').disabled = busy;
+    $('scriptLocked').hidden = !busy;
     $('snooze').disabled = !running;
     $('recalibrate').disabled = !camera.active;
     $('sessionState').textContent = {
@@ -344,7 +528,7 @@ export function createRehearsalView({
   function renderFaceStatus(s) {
     $('faceStatus').textContent =
       !s.smile && !s.showDetection && !s.pace
-        ? '未开启 · 眼神功能暂缓'
+        ? '表情提醒未开启'
         : session.faceState.status === 'loading'
           ? '加载本地表情模型…'
           : session.faceState.status === 'error'
@@ -353,11 +537,13 @@ export function createRehearsalView({
               ? '脸部不清晰 · 语速提示使用固定位置'
               : session.faceState.status === 'active'
                 ? s.smile
-                  ? '本地观察嘴角 · 不判断情绪'
+                  ? session.expressionState.reason || '正在观察画面中的表情变化'
                   : s.showDetection
-                    ? '显示检测结果 · 微笑建议未开启'
-                    : '仅用于语速提示定位 · 微笑建议未开启'
-                : '开始练习后启用';
+                    ? '显示检测结果 · 表情提醒未开启'
+                    : '仅用于提示定位 · 表情提醒未开启'
+                : session.phase === 'active' && s.smile && !camera.active
+                  ? '摄像头未开启，暂无法判断表情变化'
+                  : '开始练习后启用';
   }
 
   function renderMetrics(t, s, p, validPose) {
@@ -470,7 +656,7 @@ export function createRehearsalView({
           timer: '时间提醒',
           voice: '语调与流畅度',
           head: '头部姿态',
-          smile: '亲和表达',
+          smile: '表情变化',
         }[session.currentCue.type]
       : '实时提醒';
     $('cueEvidence').textContent = fresh

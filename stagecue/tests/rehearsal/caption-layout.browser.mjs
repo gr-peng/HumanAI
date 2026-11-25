@@ -160,7 +160,7 @@ export async function runRehearsalCaptionLayout(context, base, output) {
     assert.ok(g.caption.y >= g.stage.height);
     assertCaption(g, text);
     await page
-      .locator('.practice')
+      .locator('.practice-live')
       .screenshot({ path: path.join(output, 'step3-caption-dock.png') });
 
     await update({ face: lowFace, text });

@@ -83,7 +83,7 @@ test('pose observations expose measured landmarks without requiring a posture cu
   assert.equal(input.inputFrame, undefined);
 });
 
-test('face observations retain raw points and existing smile rule; missing/error states remove stale points', (t) => {
+test('face observations retain raw points and coefficients without judging expressions; missing/error states clear them', (t) => {
   animationFrames(t);
   const states = [],
     observations = [],
@@ -98,7 +98,6 @@ test('face observations retain raw points and existing smile rule; missing/error
   input.last = -Infinity;
   input.lastVideo = -1;
   input.inputFrame = inputCanvas(input.video);
-  input.neutralSince = null;
   input.faceConnections = connections;
   input.model = {
     detectForVideo: () => ({
@@ -119,7 +118,10 @@ test('face observations retain raw points and existing smile rule; missing/error
   assert.equal(states.at(-1).points.length, 478);
   assert.equal(states.at(-1).faceConnections, connections);
   assert.equal(states.at(-1).smile, 0.7);
-  assert.equal(states.at(-1).remind, false);
+  assert.equal(states.at(-1).remind, undefined);
+  assert.equal(states.at(-1).blendshapes.mouthSmileLeft, 0.6);
+  assert.equal(states.at(-1).blendshapes.browInnerUp, null);
+  assert.equal(states.at(-1).geometry.valid, false);
   assert.equal(observations.at(-1).kind, 'face');
   assert.equal(observations.at(-1).measurements.smile, 0.7);
   assert.ok(observations.at(-1).inferenceMs >= 0);
@@ -142,10 +144,9 @@ test('face observations retain raw points and existing smile rule; missing/error
   assert.equal(input.inputFrame, undefined);
 });
 
-test('smile requires two seconds of continuous face observations and resets after recovery, loss and gaps', (t) => {
+test('low smiling is raw evidence only and missing coefficient names are not converted to zero', (t) => {
   animationFrames(t);
   let clock = 0,
-    smile = 0.1,
     missing = false;
   t.mock.method(performance, 'now', () => clock);
   const states = [],
@@ -153,15 +154,14 @@ test('smile requires two seconds of continuous face observations and resets afte
   input.inputFrame = inputCanvas(input.video);
   input.last = -Infinity;
   input.lastVideo = -1;
-  input.neutralSince = null;
   input.model = {
     detectForVideo: () => ({
       faceLandmarks: missing ? [] : [[{ x: 0.4, y: 0.3 }]],
       faceBlendshapes: [
         {
           categories: [
-            { categoryName: 'mouthSmileLeft', score: smile },
-            { categoryName: 'mouthSmileRight', score: smile },
+            { categoryName: 'mouthSmileLeft', score: 0.1 },
+            { categoryName: 'mouthSmileRight', score: 0.1 },
           ],
         },
       ],
@@ -174,30 +174,28 @@ test('smile requires two seconds of continuous face observations and resets afte
     input.loop();
     return states.at(-1);
   };
-  for (let at = 0; at <= 1800; at += 300) assert.equal(frame(at).remind, false);
-  assert.equal(frame(2100).remind, true);
-  smile = 0.7;
-  assert.equal(frame(2400).remind, false, 'recovery withdraws the suggestion immediately');
-  smile = 0.1;
-  frame(2700);
+  for (let at = 0; at <= 2100; at += 300) {
+    const result = frame(at);
+    assert.equal(result.smile, 0.1);
+    assert.equal(result.remind, undefined);
+    assert.equal(result.blendshapes.browInnerUp, null);
+    assert.equal(result.geometry.valid, false);
+  }
   missing = true;
   assert.equal(
     frame(3000).status,
     'missing',
     'blendshapes without face landmarks are insufficient',
   );
-  assert.equal(input.neutralSince, null);
   missing = false;
-  for (let at = 3300; at <= 5100; at += 300) assert.equal(frame(at).remind, false);
-  assert.equal(frame(5400).remind, true);
   assert.equal(
-    frame(7000).remind,
-    false,
-    'a stale observation gap must restart the two-second timer',
+    frame(10000).remind,
+    undefined,
+    'elapsed time alone cannot turn an input into a judgment',
   );
-  for (let at = 7300; at <= 8800; at += 300) assert.equal(frame(at).remind, false);
-  assert.equal(frame(9100).remind, true);
   input.stop();
+  assert.equal(states.at(-1).blendshapes, undefined);
+  assert.equal(states.at(-1).geometry, undefined);
 });
 
 function audioInput(observations) {
