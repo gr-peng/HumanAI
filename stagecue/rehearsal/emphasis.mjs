@@ -5,14 +5,14 @@ export class EmphasisCoach {
     this.cache = null;
     this.reset('');
   }
-  reset(text) {
+  reset(text, { analyze = true } = {}) {
     // A repeated import checks model/prompt version before reusing a completed
     // result. In-flight preparation is still shared; rehearsal never calls reset.
-    if (text === this.text && this.status === 'loading') return;
+    if (analyze && text === this.text && this.status === 'loading') return;
     this.cancel();
     this.text = text;
     this.version++;
-    this.status = text.trim() ? 'ready' : 'no-script';
+    this.status = text.trim() ? (analyze ? 'ready' : 'local-demo') : 'no-script';
     this.message = '';
     this.result = null;
   }

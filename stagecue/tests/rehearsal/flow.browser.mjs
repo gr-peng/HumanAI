@@ -47,6 +47,10 @@ export async function runRehearsalFlow(context, base, output) {
     await page.locator('#loadDemoScript').click();
     assert.match(await page.locator('#emphasisSource').textContent(), /share a simple idea/);
     assert.equal(await page.locator('#scriptName').textContent(), '一分钟英文演示稿');
+    assert.equal(
+      await page.locator('#emphasisStatus').textContent(),
+      '演示稿已就绪，可开始字幕对照。',
+    );
     assert.deepEqual(emphasisRequests, []);
     await page.locator('#removeScript').click();
     assert.equal(await page.locator('#audioCoach details').evaluate((el) => el.open), false);

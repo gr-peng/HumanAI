@@ -90,7 +90,7 @@ export async function runRehearsalAcoustics(context, base, output) {
     assert.equal(await page.locator('#history li').count(), 1);
     await page.locator('#snooze').click();
     assert.equal(await page.locator('#toneCue').isHidden(), true);
-    assert.match(await page.locator('#cueTitle').textContent(), /专注表达/);
+    assert.match(await page.locator('#cueTitle').textContent(), /秒后恢复提醒/);
     // Exercise the existing 30-second snooze without adding a product control.
     await page.evaluate(() => {
       window.__session.policy.snoozedUntil = 0;

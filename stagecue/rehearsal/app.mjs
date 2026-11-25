@@ -40,7 +40,7 @@ async function prepareScript({ text, analyze = true }) {
     emphasis.cancel();
     publishEmphasis();
   }
-  emphasis.reset(text);
+  emphasis.reset(text, { analyze });
   publishEmphasis();
   if (!analyze) return;
   const pending = emphasis.request();

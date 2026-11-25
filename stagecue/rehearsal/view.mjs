@@ -111,6 +111,7 @@ export function createEmphasisView() {
     const sentenceCount = suggestions.length - stressCount;
     const messages = {
       'no-script': '可选讲稿；也可直接开始脱稿练习。',
+      'local-demo': '演示稿已就绪，可开始字幕对照。',
       ready: '准备分析讲稿…',
       loading: '正在逐句生成表达建议，可直接开始练习。',
     };
