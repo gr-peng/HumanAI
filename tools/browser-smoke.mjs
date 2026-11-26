@@ -58,6 +58,7 @@ context.on('page', (page) => {
   });
 });
 await context.addInitScript(() => {
+  localStorage.setItem('stagecue.language', 'zh');
   window.__smokeStreams = [];
   if (!navigator.mediaDevices) return;
   const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

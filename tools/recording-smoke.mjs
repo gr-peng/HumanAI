@@ -75,6 +75,7 @@ try {
     viewport: { width: 1440, height: 1000 },
   });
   await context.addInitScript(() => {
+    localStorage.setItem('stagecue.language', 'zh');
     window.__smokeStreams = [];
     if (!navigator.mediaDevices) return;
     const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

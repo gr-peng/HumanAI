@@ -430,6 +430,10 @@
   color: #ccd9bd;
 }
 
+html[lang='en'] .live-caption.provisional .live-caption-text::before {
+  content: 'Live · ';
+}
+
 .provisional .speech-mark {
   border-bottom-style: dashed;
 }

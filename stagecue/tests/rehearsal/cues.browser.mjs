@@ -249,7 +249,7 @@ export async function runRehearsalCues(context, base, output) {
     assert.equal(await page.evaluate(() => window.__cueTest.finalResults), 0);
     assert.equal(await page.locator('.transcript-line:not(.provisional)').count(), 0);
     assert.equal(await page.locator('.transcript-line.provisional').count(), 1);
-    assert.equal(await page.locator('#paceCue').textContent(), 'Slow down ↓');
+    assert.equal(await page.locator('#paceCue').textContent(), '放慢 ↓');
     assert.notEqual(await page.locator('#faceCues').getAttribute('data-placement'), 'fixed');
     assert.equal(await page.locator('#smileCue').isHidden(), true);
     await page.locator('.stage').screenshot({ path: path.join(output, 'step2-fast-face.png') });
@@ -262,7 +262,7 @@ export async function runRehearsalCues(context, base, output) {
     await page.waitForFunction(
       () =>
         !document.querySelector('#paceCue').hidden &&
-        document.querySelector('#paceCue').textContent === 'Speed up ↑',
+        document.querySelector('#paceCue').textContent === '加快 ↑',
     );
     await setInput(page, { speaking: false });
     await page.waitForTimeout(1100);

@@ -128,7 +128,7 @@ export async function runRehearsalPace(context, base, output) {
       'stable words update before any final without double counting',
     );
     assert.equal(await page.locator('#transcript .transcript-line:not(.provisional)').count(), 0);
-    assert.equal(await page.locator('#paceCue').textContent(), 'Slow down ↓');
+    assert.equal(await page.locator('#paceCue').textContent(), '放慢 ↓');
     assert.equal(await page.locator('#paceCue').isVisible(), true);
     assert.match(await page.locator('#rateTrend').textContent(), /趋势.*词\/分/);
     await configure({ wordsPerSecond: 1 });
@@ -137,7 +137,7 @@ export async function runRehearsalPace(context, base, output) {
       (await rate()) <= 75,
       'a within-utterance speed change replaces the old 8-second window',
     );
-    assert.equal(await page.locator('#paceCue').textContent(), 'Speed up ↑');
+    assert.equal(await page.locator('#paceCue').textContent(), '加快 ↑');
     assert.equal(await page.locator('#paceCue').isVisible(), true);
     await configure({ wordsPerSecond: 2.5 });
     await page.clock.runFor(3000);

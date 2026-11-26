@@ -40,6 +40,8 @@ export const publicFiles = new Set([
   'recording/editing.mjs',
   'shared/math.mjs',
   'shared/audio.mjs',
+  'shared/i18n.mjs',
+  'shared/ui-copy.mjs',
   'shared/text.mjs',
   'shared/runtime/assets.mjs',
   'shared/runtime/models.mjs',

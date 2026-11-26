@@ -541,3 +541,13 @@ dialog .primary {
     scroll-behavior: auto !important;
   }
 }
+.site-language {
+  margin-left: auto;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line, #c5d1c2);
+  border-radius: 0.45rem;
+  background: var(--paper, #fff);
+}

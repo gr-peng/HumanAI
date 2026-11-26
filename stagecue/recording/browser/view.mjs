@@ -1,4 +1,5 @@
 import { countUnits } from '../../shared/text.mjs';
+import { sourceUiText } from '../../shared/i18n.mjs';
 const $ = (id) => document.getElementById(id);
 export const clock = (t) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -55,7 +56,7 @@ export function createRecordingView({
         ` 已应用 ${report.denoise.model} 降噪；保留原时长，可能仍有背景人声。`;
     if (report.revision?.instructions === acceptedInstructions)
       for (const item of $('instructionPlan').querySelectorAll('li:not(.pending-edit)'))
-        item.textContent = item.textContent.replace(/^将应用：/, '本版已应用：');
+        item.textContent = sourceUiText(item).replace(/^将应用：/, '本版已应用：');
     for (const [id, url] of [
       ['downloadVideo', job.files.result],
       ['downloadAudio', job.files.resultAudio],

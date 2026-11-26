@@ -17,6 +17,15 @@
         >StageCue<span class="brand-cn">演讲伴航</span></a
       >
       <div class="header-end">
+        <select
+          id="siteLanguage"
+          class="site-language"
+          aria-label="Website language"
+          translate="no"
+        >
+          <option value="en">English</option>
+          <option value="zh">简体中文</option>
+        </select>
         <a class="text-button" href="/repair.html">一遍过录制 ↗</a
         ><span class="local-pill"
           ><span class="dot"></span><span id="livePrivacyBadge">音视频本机处理</span></span
@@ -420,6 +429,7 @@
         <button id="closeIssue" class="secondary">仅查看，关闭</button>
       </div>
     </dialog>
+    <script type="module" src="/shared/i18n.mjs"></script>
     <script type="module" src="/rehearsal/app.mjs"></script>
   </body>
 </html>

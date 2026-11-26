@@ -1,4 +1,5 @@
 import { clamp } from '../shared/math.mjs';
+import { sourceUiText } from '../shared/i18n.mjs';
 import { paceExplanation } from './tracking.mjs';
 import { drawDetections } from './detection-view.mjs';
 import {
@@ -649,7 +650,7 @@ export function createRehearsalView({
             : live
               ? '暂无提醒'
               : '等待开始';
-    if ($('cueTitle').textContent !== title) $('cueTitle').textContent = title;
+    if (sourceUiText($('cueTitle')) !== title) $('cueTitle').textContent = title;
     $('cueCategory').textContent = fresh
       ? {
           pace: '语速节奏',

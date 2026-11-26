@@ -7,6 +7,13 @@
     <link rel="stylesheet" href="/shared/styles/base.css" />
   </head>
   <body>
+    <header class="header">
+      <a class="brand" href="/">StageCue</a>
+      <select id="siteLanguage" class="site-language" aria-label="Website language" translate="no">
+        <option value="en">English</option>
+        <option value="zh">简体中文</option>
+      </select>
+    </header>
     <main>
       <p class="eyebrow">STAGECUE · DIAGNOSTICS</p>
       <h1>验证本地模型，而不打开设备。</h1>
@@ -19,6 +26,7 @@
         <a href="/">返回练习 →</a>
       </p>
       <pre id="results" style="white-space: pre-wrap; font-size: 13px; line-height: 1.9"></pre>
+      <script type="module" src="/shared/i18n.mjs"></script>
       <script type="module" src="/diagnostics/app.mjs"></script>
     </main>
   </body>
