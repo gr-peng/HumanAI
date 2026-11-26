@@ -109,7 +109,7 @@ export const english = {
     '{0} – {1} seconds; word-level boundaries still need to be tested.',
   '{0}。可能是改述或识别误差；不代表口误或发音错误':
     '{0}. It may be a restatement or recognition error; it does not mean an error in the mouth or an error in the pronunciation',
-  '{0}处重弱读 · {1}条语调/节奏建议': '{0} rejuvenated {1} tone/pacing recommendations',
+  '{0}处重弱读 · {1}条语调/节奏建议': '{0} word stress cues · {1} intonation and rhythm cues',
   '{0}暂时不可用，可能正在被其他应用占用。':
     '{0} is temporarily unavailable and may be being occupied by other applications.',
   '{0}识别到 {1} 个姿态采样，其中 {2} 个肩髋清晰。姿态不足时跳过动作调整。':
@@ -344,7 +344,7 @@ export const english = {
   '只有偏离目标且信号可靠时才提醒；可暂停、延后或在足迹中标记误判。':
     'Cues appear when there is reliable evidence. Pause or snooze them, or review them in your cue history.',
   '只读完整讲稿，可滚动浏览': 'Read only the full text and can scroll through it',
-  '可信度检查通过；自动调速最多 ±8%': 'Credibility check passed; automatic up to 8%',
+  '可信度检查通过；自动调速最多 ±8%': 'Transcript confidence check passed. Automatic pace adjustment is limited to ±8%.',
   '可信转写才调整，每段最多 ±8%；转写不足保持原速。': 'Changes verified segments by up to ±8%.',
   可修订: 'Amendable',
   可在: 'You can use',
@@ -414,7 +414,7 @@ export const english = {
   头部姿态: 'Head posturing',
   '头部短暂移动，暂停比较表情': 'Short head moves. Time out for a look.',
   姿态基线已校准: 'Position baseline calibrated',
-  '姿态基线已校准 · 镜像预览': 'Attitude baseline calibrated. Mirror preview.',
+  '姿态基线已校准 · 镜像预览': 'Posture calibrated · Mirrored preview',
   姿态样本超过限制: 'The attitude sample exceeded the limit.',
   '字 / 分钟': 'characters/min',
   字幕不可用: 'Subtitles are not available',
@@ -646,7 +646,7 @@ export const english = {
   文件尚未生成: 'File not generated',
   '文件超过 2 MB，请缩小文件后重新导入。':
     'The file exceeds 2 MB, and please downsize the file and re-import it.',
-  '文字未核实或转写不足，保持原速': 'Text not verified or rewrite insufficient, keep pace',
+  '文字未核实或转写不足，保持原速': 'Original pace kept because the transcript needs review.',
   '新台词请输入 1–350 个字符。': 'The new line should enter 1–350 characters.',
   新增: 'Add',
   '新增 {0} 秒稳定词区间约 {1} {2}，未继续偏快；旧候选已取消。':
@@ -745,7 +745,7 @@ export const english = {
   '未生成具体表达建议；你仍可自主选择读法。':
     'No specific suggestions are generated; you can still choose to read them.',
   未知识别接口: 'Unknown identification interface',
-  未触发提醒: 'The alarm was not triggered',
+  未触发提醒: 'No cue triggered',
   '未识别的要求请拆成短句；换词、配音或新动作需要后续生成服务。':
     'Unrecognized requests should be broken down into short sentences; replacement, voice or new actions require subsequent generation services.',
   未配置: 'Unconfigured',
@@ -844,8 +844,8 @@ export const english = {
   '条引用或重复建议未通过校验。': 'The recommendation is quoted or repeated without verification.',
   '条意见待处理，未应用到本版。':
     'The Views are pending and have not been applied in this version.',
-  条提醒: 'Synchronising folder',
-  '条语调/节奏建议': 'Punctuation/temperature recommendations',
+  条提醒: 'cues',
+  '条语调/节奏建议': 'intonation and rhythm cues',
   查看文字与可用时间的对应: 'View text to match available time',
   查看本句: 'View this sentence',
   '查看检测结果 ·': 'Detection status ·',
@@ -886,7 +886,7 @@ export const english = {
   '正在把修复片段交给本机…': "I'm handing over the patches to the machine...",
   正在接收本机文件: 'Receiving local files',
   正在提示: 'prompting',
-  正在提醒: 'Synchronising folder',
+  正在提醒: 'Cue active',
   '正在本机读取讲稿…': 'Reading speeches on this machine...',
   '正在核对新的声音变化；单次起伏不清空已有讲话累计。':
     'New voice changes are being checked; one-time ephemeral speech has accumulated.',
@@ -901,7 +901,7 @@ export const english = {
   正在积累可靠表情数据: 'Accumulating reliable expression data.',
   '正在积累讲话时间；正常停顿不清空仍新鲜的证据。':
     'Speaking time is being accumulated; evidence of a normal pause is still fresh.',
-  '正在等待后续依据。': 'A follow-up basis is awaited.',
+  '正在等待后续依据。': 'Waiting for more speech.',
   正在练习: 'Practiceing',
   '正在练习 · 本机处理': "I'm working on it. I'm handling it.",
   正在观察声音变化: 'Checking vocal variation',
@@ -990,8 +990,8 @@ export const english = {
   '生成短句口型并拼回原片…': 'Generate short sentences and spell back the original...',
   '生成短句并下载 MP4，再在这里合成。': 'to generate and download an MP4, then splice it here.',
   '生成短句配音…': 'Generate short sentences for sound...',
-  用户已延后提醒: 'User has postponed alarms',
-  用户已暂停提醒: 'Synchronising folder',
+  用户已延后提醒: 'Cues snoozed',
+  用户已暂停提醒: 'Cues paused',
   用户手动选定片段: 'User Manual Selected Snippet',
   用户标记有意表达: 'User tags are expressed intentionally',
   用户标记识别错误: 'User Tag Recognition Error',
@@ -1000,7 +1000,7 @@ export const english = {
   '用户确认：': '_Other Organiser',
   '用户确认：{0}': 'User confirmation: {0}',
   用摄像头录一段: 'Record with your camera',
-  用这句准备换词配音: 'Use this word for a new sound.',
+  用这句准备换词配音: 'Use this sentence for voice replacement',
   画面不足以判断表情变化: "It's not enough to judge the change in expression.",
   '画面与声音不会上传，也不会自动保存。':
     'Your video and audio stay on this device and are not saved automatically.',
@@ -1392,15 +1392,15 @@ export const english = {
   躯干相对基线偏离约: 'Torso relative baseline deviations',
   '躯干相对基线偏离约 {0}°。有意倾身可忽略。':
     'The torso is deviating from the relative baseline of about {0}°. Intentional tipping is negligible.',
-  '转写不足，无法估计语速':
-    "We can't estimate speed of speech because of insufficient transliteration.",
+  '转写不足，无法估计语速': 'Too little transcript to estimate pace',
   '转写中多出「': 'transliterate More',
   '转写中多出「{0}」': 'Retrieval with "{0}"',
   '转写中没有检测到重复、犹豫或自我纠正候选。可能存在漏检，可在下方手动补充。':
     'There may be omissions that can be supplemented manually below.',
   转写仍可修订: 'Live transcript may change',
-  转写估计: 'Transmit estimate',
-  '转写估计 {0} {1}': 'Transmitting estimate {0} {1}',
+  转写估计: 'Estimated from transcript',
+  '转写估计 {0} 词 / 分钟': 'Estimated pace {0} words/min',
+  '转写估计 {0} 字 / 分钟': 'Estimated pace {0} characters/min',
   '转写模型：': 'Converting models:',
   '转写模型：{0}；识别文字仍需核对。':
     'Transliter model: {0}; identification text still needs to be checked.',
@@ -1533,8 +1533,8 @@ export const english = {
   音频采集: 'Audio Collection',
   '音频长度校验失败，已停止导出': 'Audio length verification failed, export stopped',
   音高变化范围约: 'High range approximately',
-  '音高变化范围约 {0} 半音': 'High range is about {0}.',
-  音高数据不足: 'Weak high data',
+  '音高变化范围约 {0} 半音': 'Pitch range about {0} semitones',
+  音高数据不足: 'Insufficient pitch data',
   '音高暂不可用；文字候选见字幕。': 'The sound is not available; text can be found in subtitles.',
   '页面已进入后台，本轮已结束，摄像头和麦克风已关闭。':
     'The page has entered the back stage and the current round is over, and the cameras and microphones have been closed.',

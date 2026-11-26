@@ -218,7 +218,13 @@ export function createRecordingView({
             units >= 5 &&
             rate >= 60 &&
             rate <= 280;
-          meta.textContent = `${units ? `转写估计 ${rate} ${$('repairUnit').textContent}` : '转写不足，无法估计语速'} · ${reliable ? '可信度检查通过；自动调速最多 ±8%' : '文字未核实或转写不足，保持原速'} · ${span.pitch?.rangeSemitones == null ? '音高数据不足' : `音高变化范围约 ${span.pitch.rangeSemitones} 半音`}`;
+          const unit = sourceUiText($('repairUnit'));
+          const pace = units ? `转写估计 ${rate} ${unit}` : '转写不足，无法估计语速';
+          const confidence = reliable
+            ? '可信度检查通过；自动调速最多 ±8%'
+            : '文字未核实或转写不足，保持原速';
+          const pitch = span.pitch?.rangeSemitones;
+          meta.textContent = `${pace} · ${confidence} · ${pitch == null ? '音高数据不足' : `音高变化范围约 ${pitch} 半音`}`;
         };
         field.oninput = () => {
           update();
