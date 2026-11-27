@@ -35,20 +35,21 @@ export class PoseInput {
       ...details,
     });
   }
-  async start() {
+  async start(_language, { streamFor } = {}) {
     const generation = ++this.generation;
     try {
       this.onStatus('permission', '等待摄像头权限…');
       this.observe('loading', { message: '等待摄像头权限' });
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 960 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 24, max: 30 },
-          facingMode: 'user',
-        },
-        audio: false,
-      });
+      const stream = await (streamFor?.('video') ??
+        navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 960 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 24, max: 30 },
+            facingMode: 'user',
+          },
+          audio: false,
+        }));
       if (generation !== this.generation) {
         stream.getTracks().forEach((t) => t.stop());
         throw abort();
@@ -256,7 +257,7 @@ export class AudioInput {
       worker.postMessage({ ...data, id }, data.audio ? [data.audio] : []);
     });
   }
-  async start(language, { transcribe = true } = {}) {
+  async start(language, { transcribe = true, streamFor } = {}) {
     const generation = ++this.generation;
     this.language = language;
     this.transcribe = transcribe;
@@ -277,10 +278,11 @@ export class AudioInput {
       if (generation !== this.generation) throw abort();
       if (transcribe) this.observeAsr('active');
       this.onStatus('permission', '等待麦克风权限…');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
+      const stream = await (streamFor?.('audio') ??
+        navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+          video: false,
+        }));
       if (generation !== this.generation) {
         stream.getTracks().forEach((t) => t.stop());
         throw abort();

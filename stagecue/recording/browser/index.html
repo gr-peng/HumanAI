@@ -62,7 +62,8 @@
             <label class="primary file-button"
               >选择已有视频<input id="sourceFile" type="file" accept="video/*" /></label
             ><button id="record" class="secondary">用摄像头录一段</button
-            ><button id="sampleClip" class="text-button">载入演示样本</button
+            ><button id="recordingDemo" type="button" class="secondary">导入演示视频和讲稿</button
+            ><button id="sampleClip" class="text-button">载入公开视频</button
             ><button id="endRecording" class="stop-button" hidden>结束录制</button
             ><button id="clearClip" class="text-button" disabled>清除本机片段</button>
           </div>
@@ -70,6 +71,11 @@
             ><input id="autoAnalyze" type="checkbox" checked />录制或导入后，自动分析</label
           >
           <p id="sourceName" class="small-muted">所选视频仅发送到这台电脑上的处理程序。</p>
+          <details id="demoReference" class="demo-reference" hidden>
+            <summary>演示参考讲稿</summary>
+            <p class="small-muted">参考讲稿用于核对原声。</p>
+            <p id="demoReferenceText" translate="no"></p>
+          </details>
         </div>
         <div class="source-privacy">
           <span class="cue-symbol">✦</span>

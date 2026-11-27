@@ -1,3 +1,16 @@
+.demo-reference {
+  max-width: 66ch;
+  margin-top: 12px;
+}
+.demo-reference summary {
+  cursor: pointer;
+}
+#demoReferenceText {
+  max-height: 9rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
 .issue-list {
   display: flex;
   flex-direction: column;

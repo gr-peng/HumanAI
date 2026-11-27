@@ -344,7 +344,8 @@ export const english = {
   '只有偏离目标且信号可靠时才提醒；可暂停、延后或在足迹中标记误判。':
     'Cues appear when there is reliable evidence. Pause or snooze them, or review them in your cue history.',
   '只读完整讲稿，可滚动浏览': 'Read only the full text and can scroll through it',
-  '可信度检查通过；自动调速最多 ±8%': 'Transcript confidence check passed. Automatic pace adjustment is limited to ±8%.',
+  '可信度检查通过；自动调速最多 ±8%':
+    'Transcript confidence check passed. Automatic pace adjustment is limited to ±8%.',
   '可信转写才调整，每段最多 ±8%；转写不足保持原速。': 'Changes verified segments by up to ±8%.',
   可修订: 'Amendable',
   可在: 'You can use',
@@ -903,7 +904,24 @@ export const english = {
     'Speaking time is being accumulated; evidence of a normal pause is still fresh.',
   '正在等待后续依据。': 'Waiting for more speech.',
   正在练习: 'Practiceing',
-  '正在练习 · 本机处理': "I'm working on it. I'm handling it.",
+  '正在练习 · 本机处理': 'Rehearsal live · Local processing',
+  导入并播放演示视频和讲稿: 'Load and play demo with script',
+  导入演示视频和讲稿: 'Load demo video and script',
+  载入公开视频: 'Load public sample',
+  演示参考讲稿: 'Demo reference script',
+  '参考讲稿用于核对原声。': 'Use this script to check the original speech.',
+  '正在载入演示视频和讲稿…': 'Loading demo video and script…',
+  '本机缺少演示视频或讲稿，请查看演示素材安装说明。':
+    'Demo video or script is missing. See the demo setup instructions.',
+  '演示素材读取失败，请重新安装演示素材。':
+    'Could not read the demo assets. Reinstall the demo files.',
+  '当前浏览器无法播放排练样片，请使用 Chrome 或 Edge。':
+    'To replay the rehearsal sample, open StageCue in Chrome or Edge.',
+  '演示样片缺少所需的音视频轨道。': 'The demo clip is missing its video or audio track.',
+  演示样片播放中: 'Replaying demo clip',
+  使用样片视频: 'Using sample video',
+  使用样片音频: 'Using sample audio',
+  样片音频: 'Sample audio',
   正在观察声音变化: 'Checking vocal variation',
   正在观察画面中的表情变化: "I'm looking at a change of face in the picture.",
   '正在读取配置…': 'Loading configuration…',

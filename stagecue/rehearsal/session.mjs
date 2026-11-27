@@ -46,6 +46,7 @@ export function createRehearsalState() {
     expressionState: { status: 'off' },
     faceFailed: false,
     localMode: false,
+    sampleReplay: false,
     asrFailed: false,
     captionResults: new Map(),
     partialSegment: null,
@@ -59,6 +60,7 @@ export function resetRehearsalState(session, settings, script, prepared = {}) {
   session.startTime = null;
   session.endTime = 0;
   session.startedAt = null;
+  session.sampleReplay = false;
   session.pace = new PaceTracker(settings.language);
   session.pose = new PoseTracker();
   session.stance.reset();
@@ -105,6 +107,7 @@ export function sessionTime(session, timestamp = performance.now()) {
 export function sessionReport(session) {
   return {
     schema: 'stagecue-session-v4',
+    ...(session.sampleReplay ? { source: 'sample-video' } : {}),
     startedAt: session.startedAt,
     durationSeconds: session.endTime,
     language: session.pace.language,

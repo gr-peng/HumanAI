@@ -17,6 +17,12 @@
 .practice-live .transport {
   margin-bottom: 0;
 }
+.transport-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .practice-details .detection-panel {
   margin-top: 0;
 }

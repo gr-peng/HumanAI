@@ -13,7 +13,13 @@ export function createRecordingView({
   notice,
   selectCloud,
 }) {
-  function showSource(name) {
+  function showReference(text) {
+    $('demoReferenceText').textContent = text;
+    $('demoReference').hidden = !text;
+    $('demoReference').open = !!text;
+  }
+
+  function showSource(name, reference = '') {
     const { job } = getState();
     $('original').src = job.files.original;
     $('original').muted = false;
@@ -22,6 +28,7 @@ export function createRecordingView({
     $('sourceName').textContent = `${name} · 本机副本闲置 2 小时后过期`;
     $('sourceDuration').textContent =
       `${clock(job.analysis.duration)} · ${job.analysis.width} × ${job.analysis.height}`;
+    showReference(reference);
   }
 
   function showOutput() {
@@ -70,6 +77,7 @@ export function createRecordingView({
     $('sourceFile').disabled = value;
     $('record').disabled = value;
     $('sampleClip').disabled = value;
+    $('recordingDemo').disabled = value;
     $('analyze').disabled = value || !job?.analysis;
     $('renderRepair').disabled = value || !analysed;
     $('repairLanguage').disabled = value;
@@ -257,6 +265,7 @@ export function createRecordingView({
 
   return {
     showSource,
+    showReference,
     showOutput,
     lock,
     progress,

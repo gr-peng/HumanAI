@@ -382,6 +382,7 @@ export function createRehearsalView({
     const running = ['starting', 'active'].includes(session.phase),
       busy = ['starting', 'active', 'finishing'].includes(session.phase);
     $('start').hidden = busy;
+    $('rehearsalDemo').hidden = busy;
     $('stop').hidden = !busy;
     $('stop').disabled = session.phase === 'finishing';
     $('stop').textContent =
@@ -405,7 +406,9 @@ export function createRehearsalView({
     $('stateDot').style.background = running ? '#639148' : '#9aaa9f';
     $('liveDot').style.background = camera.active || audio.active ? '#c5df93' : '#9aaa9f';
     $('stageLabel').textContent = running
-      ? '正在练习 · 本机处理'
+      ? session.sampleReplay
+        ? '演示样片播放中'
+        : '正在练习 · 本机处理'
       : session.phase === 'finished'
         ? '本轮练习已结束'
         : '练习空间';
@@ -609,9 +612,11 @@ export function createRehearsalView({
         : '保持肩部清晰入镜 · 自动校准'
       : '保持肩部入镜 · 光线充足';
     $('captureLabel').textContent = audio.active
-      ? session.voiceActive
-        ? '正在听你说话'
-        : '麦克风已连接'
+      ? session.sampleReplay
+        ? '样片音频'
+        : session.voiceActive
+          ? '正在听你说话'
+          : '麦克风已连接'
       : camera.active
         ? '摄像头已连接'
         : session.phase === 'finished'

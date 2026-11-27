@@ -3,10 +3,11 @@ import { createRepairClient } from './api.mjs';
 import { createRecordingView, clock } from './view.mjs';
 import { createPoseModel } from '../../shared/runtime/models.mjs';
 import { assets } from '../../shared/runtime/assets.mjs';
+import { loadSpeechDemo, speechDemo } from '../../shared/speech-demo.mjs';
 import { timedIssues, parseInstructions } from '../editing.mjs';
 import { buildRepairRequest, generationRequest } from '../contracts.mjs';
 
-const badExampleName = 'Bad Speech Example · Bassaleg ICT';
+const badExampleName = speechDemo.videoName;
 
 /** Owns recording, batch analysis, task state, and cancellation epochs. */
 export function startRecordingWorkspace() {
@@ -14,6 +15,7 @@ export function startRecordingWorkspace() {
   let config,
     job = null,
     sourceName = '',
+    sourceReference = '',
     recordStream = null,
     recorder = null,
     recordTimer = null,
@@ -68,9 +70,12 @@ export function startRecordingWorkspace() {
     $('repairNotice').hidden = !text;
   };
   const savedJobKey = 'stagecue.repairJob';
-  function rememberJob(name) {
+  function rememberJob() {
     try {
-      sessionStorage.setItem(savedJobKey, JSON.stringify({ id: job.id, name }));
+      sessionStorage.setItem(
+        savedJobKey,
+        JSON.stringify({ id: job.id, name: sourceName, reference: sourceReference }),
+      );
     } catch {}
   }
   function forgetJob() {
@@ -79,7 +84,7 @@ export function startRecordingWorkspace() {
     } catch {}
   }
   function showSource(name) {
-    return view.showSource(name);
+    return view.showSource(name, sourceReference);
   }
   function showOutput() {
     report = job.report;
@@ -126,18 +131,19 @@ export function startRecordingWorkspace() {
     $('instructionPlan').textContent = '分析后，可用补充意见生成修改清单。';
     clearOutput();
   }
-  async function upload(blob, name) {
+  async function upload(blob, name, reference = '') {
     if (blob.size > config.maxBytes) throw new Error('视频超过 200 MB，请先选取较短片段。');
     const mine = ++epoch;
     abortController = new AbortController();
     lock(true);
     resetAnalysis();
     sourceName = name;
+    sourceReference = reference;
     notice('');
     try {
       progress(0, '将片段交给本机处理程序…');
       job = await api('/api/repair/jobs', 'POST', blob);
-      rememberJob(name);
+      rememberJob();
       await poll(job.id, mine, 'prepare');
       if (mine !== epoch) return;
       showSource(name);
@@ -605,19 +611,24 @@ export function startRecordingWorkspace() {
   }
   async function clear() {
     if (busy) return;
-    if (job) await api(`/api/repair/jobs/${job.id}/delete`, 'POST');
-    job = null;
-    sourceName = '';
-    forgetJob();
-    resetAnalysis();
-    $('original').pause();
-    $('original').removeAttribute('src');
-    $('original').load();
-    $('sourceEmpty').hidden = false;
-    $('sourceName').textContent = '本机片段已清除。';
-    $('sourceDuration').textContent = '等待片段';
-    $('progressWrap').hidden = true;
-    lock(false);
+    lock(true);
+    try {
+      if (job) await api(`/api/repair/jobs/${job.id}/delete`, 'POST');
+      job = null;
+      sourceName = sourceReference = '';
+      forgetJob();
+      resetAnalysis();
+      view.showReference('');
+      $('original').pause();
+      $('original').removeAttribute('src');
+      $('original').load();
+      $('sourceEmpty').hidden = false;
+      $('sourceName').textContent = '本机片段已清除。';
+      $('sourceDuration').textContent = '等待片段';
+      $('progressWrap').hidden = true;
+    } finally {
+      lock(false);
+    }
   }
   const guarded = (fn) => () => {
     const before = epoch;
@@ -642,6 +653,30 @@ export function startRecordingWorkspace() {
   $('endRecording').onclick = () => {
     if (recorder?.state === 'recording') recorder.stop();
   };
+  function configureSample(enableEnhancements) {
+    $('repairLanguage').value = 'english';
+    $('repairTarget').value = 140;
+    $('repairUnit').textContent = '词 / 分钟';
+    if (enableEnhancements) {
+      for (const id of ['fixPace', 'fixPauses', 'fixLevel', 'fixNoise', 'fixMotion'])
+        $(id).checked = true;
+      $('fixTone').checked = false;
+    }
+  }
+  $('recordingDemo').onclick = guarded(async () => {
+    if (busy) return;
+    lock(true);
+    notice('正在载入演示视频和讲稿…');
+    let demo;
+    try {
+      demo = await loadSpeechDemo();
+    } finally {
+      lock(false);
+    }
+    if (job) await clear();
+    configureSample(true);
+    await upload(demo.clip, badExampleName, demo.reference);
+  });
   $('sampleClip').onclick = guarded(async () => {
     let response = await fetch('/fixtures/bad-speech-example.mp4');
     const useBadExample = response.ok;
@@ -652,14 +687,7 @@ export function startRecordingWorkspace() {
     }
     if (!response.ok) throw new Error('演示样本未安装，请选择自己的短视频。');
     if (job) await clear();
-    $('repairLanguage').value = 'english';
-    $('repairTarget').value = 140;
-    $('repairUnit').textContent = '词 / 分钟';
-    if (useBadExample) {
-      for (const id of ['fixPace', 'fixPauses', 'fixLevel', 'fixNoise', 'fixMotion'])
-        $(id).checked = true;
-      $('fixTone').checked = false;
-    }
+    configureSample(useBadExample);
     await upload(await response.blob(), name);
   });
   $('analyze').onclick = guarded(analyze);
@@ -752,6 +780,8 @@ export function startRecordingWorkspace() {
         }
         if (job.analysis) {
           sourceName = saved.name || '上次的本机片段';
+          sourceReference =
+            typeof saved.reference === 'string' ? saved.reference.slice(0, 15000) : '';
           showSource(sourceName);
           cloudUI.sync();
           await cloudUI.restore();

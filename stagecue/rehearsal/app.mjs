@@ -25,8 +25,12 @@ import { LocalSpeech } from './local-speech.mjs';
 import { observe, diagnosticSnapshot, recordDiagnostics } from './diagnostics.mjs';
 import { createDetectionView } from './detection-view.mjs';
 import { acousticEvidence, VOICE_CUE } from './acoustics.mjs';
+import { loadSpeechDemo, speechDemo } from '../shared/speech-demo.mjs';
+import { createDemoPlayback } from './demo-playback.mjs';
 
 const session = createRehearsalState();
+let demoImport = null;
+let demoPlayback = null;
 const emphasis = new EmphasisCoach();
 const emphasisView = createEmphasisView();
 const scriptInput = createScriptInput({ onChange: prepareScript });
@@ -251,7 +255,12 @@ function markReady() {
 function status(kind, state, text) {
   session.deviceStates[kind] = state;
   const el = $(kind === 'camera' ? 'cameraStatus' : 'audioStatus');
-  el.textContent = text;
+  el.textContent =
+    session.sampleReplay && state === 'active'
+      ? kind === 'camera'
+        ? '使用样片视频'
+        : '使用样片音频'
+      : text;
   el.classList.toggle('error', state === 'error');
   if (state === 'error') announce(text);
   if (kind === 'audio' && state === 'error' && !audio.active) {
@@ -536,21 +545,28 @@ function setPhase(value) {
   view.renderPhase();
 }
 
-async function start() {
+function releaseDemo() {
+  demoPlayback?.close();
+  demoPlayback = null;
+}
+
+async function start(playback = null) {
   if (!['idle', 'finished'].includes(session.phase)) return;
   if (scriptInput.text.length > 15000) {
     announce('讲稿超过15000字符，原文已保留；请缩短后再开始，不会自动截取或发送。');
     return;
   }
-  if (!$('useCamera').checked && !$('useMic').checked) {
+  const withVideo = !!playback || $('useCamera').checked;
+  const withAudio = !!playback || $('useMic').checked;
+  if (!withVideo && !withAudio) {
     announce('至少选择摄像头或麦克风，再开始练习。');
     return;
   }
-  if (!navigator.mediaDevices?.getUserMedia) {
+  if (!playback && !navigator.mediaDevices?.getUserMedia) {
     announce('浏览器无法访问设备。请使用 Chrome / Edge 打开 http://127.0.0.1:8793 。');
     return;
   }
-  session.localMode = $('useMic').checked;
+  session.localMode = withAudio;
   const epoch = ++session.generation;
   announce('');
   scriptInput.cancelImport();
@@ -558,6 +574,7 @@ async function start() {
     name: scriptInput.name,
     emphasis: emphasis.report(),
   });
+  session.sampleReplay = !!playback;
   transcriptRows.clear();
   $('scriptReview').replaceChildren();
   $('scriptReviewPanel').hidden = true;
@@ -587,14 +604,14 @@ async function start() {
   if (session.localMode) localSpeech.prepare().catch(() => {});
   const jobs = [];
   for (const [kind, enabled, input] of [
-    ['camera', $('useCamera').checked, camera],
-    ['audio', $('useMic').checked, audio],
+    ['camera', withVideo, camera],
+    ['audio', withAudio, audio],
   ]) {
     if (enabled)
       jobs.push(
         (async () => {
           if (epoch !== session.generation) return;
-          await input.start('english', { transcribe: false });
+          await input.start('english', { transcribe: false, streamFor: playback?.stream });
           if (epoch === session.generation && (camera.active || audio.active)) setPhase('active');
         })().catch((error) => {
           if (epoch === session.generation && error.name !== 'AbortError')
@@ -610,6 +627,7 @@ async function start() {
     camera.stop();
     audio.cancel();
     cancelLocalSpeech();
+    releaseDemo();
     setPhase('idle');
     $('emptyTitle').textContent = '设备尚未连接';
     $('emptyText').textContent = '查看连接状态中的原因，调整后再试一次。';
@@ -624,11 +642,13 @@ async function stop(message = '') {
   const wasStarting = session.phase === 'starting';
   session.generation++;
   session.endTime = now();
+  demoPlayback?.pause();
   face.stop();
   camera.stop();
   if (wasStarting) {
     audio.cancel();
     cancelLocalSpeech();
+    releaseDemo();
     setPhase('finished');
     finishReview();
     return;
@@ -639,7 +659,7 @@ async function stop(message = '') {
     const finished = await Promise.all([
       audio.finish(),
       session.localMode ? localSpeech.finish() : Promise.resolve({ incomplete: false }),
-    ]);
+    ]).finally(releaseDemo);
     const incomplete = finished.some((result) => result?.incomplete);
     if (incomplete) {
       session.lateResultWarning = true;
@@ -844,16 +864,37 @@ function recordSettings() {
   if (['starting', 'active'].includes(session.phase))
     session.settingsHistory.push({ time: now(), ...settings() });
 }
-$('start').addEventListener('click', () =>
-  start().catch((error) => {
-    face.stop();
-    camera.stop();
-    audio.cancel();
-    cancelLocalSpeech();
-    setPhase('idle');
-    announce(error.message);
-  }),
-);
+function handleStartError(error) {
+  face.stop();
+  camera.stop();
+  audio.cancel();
+  cancelLocalSpeech();
+  releaseDemo();
+  setPhase('idle');
+  announce(error.message);
+}
+$('start').addEventListener('click', () => start().catch(handleStartError));
+$('rehearsalDemo').addEventListener('click', async () => {
+  if (demoImport || !['idle', 'finished'].includes(session.phase)) return;
+  const controller = (demoImport = new AbortController());
+  $('start').disabled = $('rehearsalDemo').disabled = true;
+  announce('正在载入演示视频和讲稿…');
+  try {
+    const { clip, reference } = await loadSpeechDemo(controller.signal);
+    if (controller.signal.aborted) return;
+    demoPlayback = createDemoPlayback(clip, () => void stop());
+    scriptInput.useDemo(reference, speechDemo.scriptName);
+    await start(demoPlayback);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      if (demoPlayback) handleStartError(error);
+      else announce(error.message);
+    }
+  } finally {
+    demoImport = null;
+    $('start').disabled = $('rehearsalDemo').disabled = false;
+  }
+});
 $('stop').addEventListener('click', () => stop());
 $('recalibrate').addEventListener('click', () => {
   session.pose.reset();
@@ -981,6 +1022,7 @@ document.addEventListener('visibilitychange', () => {
     stop('页面已进入后台，本轮已结束，摄像头和麦克风已关闭。');
 });
 addEventListener('pagehide', () => {
+  demoImport?.abort();
   emphasis.cancel();
   scriptInput.cancelImport();
   session.generation++;
@@ -988,6 +1030,7 @@ addEventListener('pagehide', () => {
   camera.stop();
   audio.cancel();
   cancelLocalSpeech();
+  releaseDemo();
 });
 publishEmphasis();
 setInterval(render, 250);
